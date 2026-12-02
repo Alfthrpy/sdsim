@@ -29,7 +29,7 @@ UI chrome, component/metric labels, mechanism templates for the slice; reviewed 
 
 ## Notes
 
-- **Output:** `contract/i18n/id.yaml`, one flat map of 190-odd keys; key shape = a descriptor `label_key` (`descriptor.schema.json` label pattern). Groups: `ui.*`, `state.*`, `honesty.*`, `component.*` (all 12 of MP 4.3), `param.*` and `traffic.*` (the parameters of the four sdlab lab specs), `policy.*`, `scenario.*`, `metric.*` (MP 4.5 plus `latency_ms` and `node_status`), `aggregate.*`, `unit.*`, `mechanism.*`.
+- **Output:** `contract/i18n/id.yaml`, one flat map of 170 keys; key shape = a descriptor `label_key` (`descriptor.schema.json` label pattern). Groups: `ui.*`, `state.*`, `honesty.*`, `component.*` (all 12 of MP 4.3), `param.*` and `traffic.*` (the parameters of the four sdlab lab specs), `policy.*`, `scenario.*`, `metric.*` (MP 4.5 plus `latency_ms` and `node_status`), `aggregate.*`, `unit.*`, `mechanism.*`.
 - **Tests:** `contract/test/i18n.test.ts` (format, duplicates, placeholders, coverage); `contract/scripts/check_i18n_against_sdlab.py ../sdlab` reports 0 missing keys for `caching-basics`, `connection-pooling`, `indexes-query-basics` and `single-machine-limits` (not run in CI: no sdlab checkout; S-053).
 - **Review:** `content-reviewer` (Indonesian text; pass with fixes, all high and medium findings applied) and `code-reviewer` (pass with minor fixes, applied; a mutation run showed a quoted duplicate key was missed, now caught).
 - **Open points for later tickets:**
