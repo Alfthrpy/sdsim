@@ -76,6 +76,7 @@ describe("contract/i18n/id.yaml format", () => {
       "max",
       "original",
       "metric",
+      "aggregate",
       "value",
       "op",
       "target",
