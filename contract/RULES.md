@@ -16,6 +16,7 @@ The rule ids follow the master plan (C01 to C13, S01 to S06). "Schema" means `la
 | C10 an incident's `sim_scenarios` exist in the catalog | catalog | |
 | C11 catalog checksum | release tooling | |
 | C12 a latency target is paired with an `error_rate` or `goodput_rps` target | validator | cross-field |
+| L01 every `label_key` and `description_key` of a descriptor is a key of `i18n/id.yaml` | catalog (S-010b) | not in the master plan's list; added with `i18n/id.yaml`. `i18n.test.ts` checks the format of `id.yaml` now; `scripts/check_i18n_against_sdlab.py` checks the lab specs of sdlab |
 | C13 edits, edges, targets and rules refer to nodes and parameters that exist; `min <= max` (allowed edits and `param-range` arguments); windows `from_s < to_s`; traffic sorted by `at_s`; ids unique (nodes, rules and targets, palette types, sources); one hint per tier; `case.observe` and edge ends refer to existing nodes; `case.timeline` sorted by `at_s`; `play.default_speed` is one of `play.speeds`; no self-loop edge | validator | cross-field; JSON Schema cannot compare two values of the same document. Several of these are not checked by sdlab today either |
 
 Not in 0.1.0: the solution shape of a `build` lab (the schema accepts edits for every mode; build mode is not in the beta), enumerations of metric ids and units for labs (S-010b generates them from the descriptors), and per-type parameter checking of node `params` (C04, S-010b).

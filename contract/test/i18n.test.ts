@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { parseDocument } from "yaml";
 import { describe, expect, test } from "vitest";
 import { loadYaml } from "../src/index.ts";
 import descriptorSchema from "../descriptor.schema.json";
@@ -27,14 +28,9 @@ describe("contract/i18n/id.yaml format", () => {
   });
 
   test("has no key written twice (the loader, like PyYAML, would keep only the last)", () => {
-    const written = source
-      .split("\n")
-      .filter((l) => /^[a-z]/.test(l))
-      .map((l) => l.slice(0, l.indexOf(":")));
-    const seen = new Set<string>();
-    const twice = written.filter((k) => (seen.has(k) ? true : (seen.add(k), false)));
-    expect(twice).toEqual([]);
-    expect(written.length).toBe(keys.length);
+    // `yaml` rejects a duplicate key by default; `loadYaml` switches that off to read the way PyYAML does.
+    const parsed = parseDocument(source, { version: "1.1" });
+    expect(parsed.errors.map((e) => e.message)).toEqual([]);
   });
 
   test.each(keys.map((k) => [k] as const))("key %s fits the label_key pattern", (k) => {
@@ -63,6 +59,37 @@ describe("contract/i18n/id.yaml format", () => {
         expect(placeholderName.test(m[1]!), `${k}: bad placeholder {${m[1]}}`).toBe(true);
       }
       expect(v.replace(placeholder, ""), `${k}: stray brace`).not.toMatch(/[{}]/);
+    }
+  });
+
+  test("a placeholder is one the UI knows how to fill", () => {
+    // Values the UI fills in: ui.* strings take these; mechanism.* strings take {node}, {other} and metric ids
+    // (next test).
+    const ui = new Set([
+      "current",
+      "total",
+      "speed",
+      "seed",
+      "node",
+      "state",
+      "min",
+      "max",
+      "original",
+      "metric",
+      "value",
+      "op",
+      "target",
+      "from",
+      "to",
+      "passed",
+      "tier",
+      "used",
+      "attempts",
+    ]);
+    for (const k of keys.filter((key) => !key.startsWith("mechanism."))) {
+      for (const m of (doc[k] as string).matchAll(placeholder)) {
+        expect(ui.has(m[1]!), `${k}: {${m[1]}} is not a known placeholder`).toBe(true);
+      }
     }
   });
 
@@ -160,7 +187,7 @@ describe("contract/i18n/id.yaml coverage", () => {
     ]);
   });
 
-  test("the parameters of the caching lab and the four Unit 0 labs are labelled", () => {
+  test("the parameters of the four lab specs in sdlab today are labelled", () => {
     has("param", [
       "timeout-ms",
       "retries",
