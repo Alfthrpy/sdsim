@@ -73,7 +73,7 @@ The simulator is built as a **reusable library** (ADR 0003): components are regi
 | OD-2 | Static hosting | **Decided (ADR 0003 #14):** GitHub Pages; Render static is the fallback | owner | S-060 (deploy) |
 | OD-3 | Where the beta learner app lives | **Decided (ADR 0003 #14):** `sdsim/apps/web`, reading a pinned `sdlab` content bundle at build time | owner | S-100 |
 | OD-4 | The v1 lab list | Open. S-011 produces a matrix with a recommendation per concept; owner approves. Default: drop `lab` from not-modelable concepts. Does not block early access | owner (prepared by S-011) | S-081 and later; sdlab Unit 1+ lab writing |
-| OD-5 | Unit 0 lab scope | **Decided (ADR 0003 #11):** one lab owned by `single-machine-limits`, secondary `connection-pooling`; threads and pool only, all `modeled`; CPU, memory, disk in lesson and quiz; `indexes-query-basics` has no lab; the illustrative pool-contention curve (S-025b) is not in early access | owner | — (the owner writes the spec in sdlab) |
+| OD-5 | Unit 0 lab scope | **Decided (ADR 0003 #11):** one lab owned by `single-machine-limits`, secondary `connection-pooling`; threads and pool only, all `modeled`; CPU, memory, disk in lesson and quiz; `indexes-query-basics` has no lab; the illustrative pool-contention curve (S-025b) is not in early access. **Confirmed again on 2026-12-04** when `sdlab` shipped three Unit 0 labs: `sdlab` adjusts; `sdsim` adds no `cores`, `index_count` or pool-contention support for them (S-104) | owner | — (the owner writes the spec in sdlab) |
 | OD-6 | Confirm D8 and D11 | **Decided (ADR 0003 #14):** both confirmed | owner | — |
 | OD-7 | Build our own engine or adopt an MIT engine | Open until SG0. Spike D is narrowed to "borrow ideas, not code": ADR 0003 decisions 1, 2 and 4 make adoption unlikely. Default and estimates assume **build** | owner at SG0 | S-020 |
 | OD-8 | Topology rendering (React Flow vs SVG) | Open until SG0, from spike C. Expected: SVG | owner at SG0 | S-061 |
@@ -574,6 +574,7 @@ sdsim agents never edit sdlab; they propose (MP 10.2 rule 6).
 | R24 (ADR 0003 #3) | Move `keys` and `skew` from the `cache` node to `traffic` in `caching-basics/lab.yaml` and content-schema §5 (and the lab template); `capacity_pct` stays on the cache as % of `traffic.keys` | before S-010 fixtures are final; at the latest before `contract-v0.1.0` |
 | ADR 0003 #9 | The owner writes the Unit 0 lab spec (OD-5 scope: threads and pool only) | S-080; the public API lock (S-072) |
 | ADR 0003 #11 | Remove `lab` from `indexes-query-basics` formats in `concepts.yaml` | before Unit 0 content is published |
+| OD-5 (S-104) | Reduce the three Unit 0 labs to one: `connection-pooling` becomes a secondary concept of `single-machine-limits` and its `lab.yaml` is removed; remove the `lab.yaml` of `indexes-query-basics`; rewrite `single-machine-limits/lab.yaml` for threads and pool only, all `modeled` (no `illustrative`, no `cores`); calibrate with the pinned CLI after the contract release | before Unit 0 content is published; S-080 |
 | P-10 | P1-064 (G3) done criteria add "all labs pass the pinned simulator lab CI" | before G3 |
 
 ---
