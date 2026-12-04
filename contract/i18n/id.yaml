@@ -1,0 +1,251 @@
+# Indonesian strings of the simulator contract (S-013, contract 0.1.0).
+#
+# What lives here: UI chrome, labels of components, parameters, metrics, scenarios and policies, the honesty
+# badges, node state words, and generic mechanism templates. What does not: lab text (title, goal, hints,
+# feedback, debrief, case), which belongs to the lab spec in sdlab.
+#
+# Format (checked by contract/test/i18n.test.ts):
+# - One flat map. A key is what a descriptor writes as `label_key` or `description_key`:
+#   `<group>.<kebab-id>[.<suffix>]`, for example `component.api-server`, `param.capacity-pct`,
+#   `metric.cache-hit-ratio`. An id with underscores becomes kebab case in the key (`cache_hit_ratio`).
+# - Every value is a quoted, non-empty string (YAML 1.1 reads bare `no` or `on` as a boolean).
+# - A value may contain placeholders such as {node}. The UI fills them with strings it has already formatted
+#   for the learner: numbers in the id-ID format, fractions as percentages, a unit where the metric has one
+#   ("72%", "3,4×", "12 req/s"). A template therefore never repeats the unit.
+# - Technical terms stay in English (cache, queue, retry, timeout, latency, dependency). Address the reader as
+#   "kamu". "Permintaan" is the word for a request, as in the lab specs of sdlab.
+# - The numbers a learner sees are illustrative unless a descriptor says otherwise; that is carried by the
+#   honesty badge, not by these strings.
+#
+# Adding a key is a minor change; renaming or removing one is a major change (contract/CHANGELOG.md).
+
+# ---------------------------------------------------------------------------------------------------------
+# Navigation and flow (docs/design/lab-flow.md)
+# ---------------------------------------------------------------------------------------------------------
+ui.nav.home: "Beranda"
+ui.nav.labs: "Lab"
+ui.nav.quiz: "Kuis"
+ui.nav.lesson: "Materi"
+ui.nav.back: "Kembali"
+
+ui.step.case: "Kasus"
+ui.step.play: "Putar"
+ui.step.tune: "Atur"
+ui.step.check: "Periksa"
+ui.step.debrief: "Pembahasan"
+ui.progress.label: "Progres"
+ui.progress.step: "Langkah {current} dari {total}"
+
+ui.common.loading: "Memuat"
+ui.common.close: "Tutup"
+ui.common.retry: "Coba lagi"
+
+# ---------------------------------------------------------------------------------------------------------
+# Case and play
+# ---------------------------------------------------------------------------------------------------------
+ui.case.goal: "Tujuan"
+ui.case.symptom: "Gejala"
+ui.case.play-baseline: "Lihat sistem berjalan"
+
+ui.play.play: "Putar"
+ui.play.pause: "Jeda"
+ui.play.restart: "Putar dari detik 0"
+ui.play.speed: "Kecepatan"
+ui.play.speed-value: "{speed}×"
+ui.play.time: "Waktu simulasi"
+ui.play.position: "Posisi waktu"
+ui.play.baseline: "Kondisi awal"
+ui.play.your-design: "Desainmu"
+ui.play.run-again: "Putar lagi"
+ui.play.to-tune: "Lanjut: Atur"
+ui.play.running: "Menjalankan simulasi"
+ui.play.seed: "Menampilkan seed {seed} dari {total} seed yang dinilai"
+
+# Node states derived from the recorded run. The thresholds are illustrative (lab-flow.md section 2), so the
+# UI shows the "ilustratif" badge next to them.
+state.ok: "Lancar"
+state.ok.explain: "Mengikuti beban dengan baik."
+state.strained: "Sibuk"
+state.strained.explain: "Beban tinggi: permintaan mulai menunggu."
+state.failing: "Kewalahan"
+state.failing.explain: "Permintaan gagal, melewati batas waktu, atau antrean terus memanjang."
+ui.node.aria: "{node}, status {state}"
+
+# ---------------------------------------------------------------------------------------------------------
+# Tune
+# ---------------------------------------------------------------------------------------------------------
+ui.tune.title: "Atur sistem"
+ui.tune.open: "Buka pengaturan"
+ui.tune.close: "Tutup pengaturan"
+ui.tune.reset: "Kembalikan ke awal"
+ui.tune.range: "Rentang {min} sampai {max}"
+ui.tune.original: "Awalnya {original}"
+ui.tune.no-edits: "Belum ada yang diubah."
+
+# ---------------------------------------------------------------------------------------------------------
+# Check and debrief (grading result, MP 6.2 and 6.3)
+# ---------------------------------------------------------------------------------------------------------
+ui.check.run: "Periksa desain"
+ui.check.running: "Memeriksa desainmu"
+ui.check.targets: "Target"
+ui.check.rules: "Batasan desain"
+ui.check.mechanism: "Yang terjadi"
+ui.check.result-line: "{metric} ({aggregate}) {value} (target {op} {target})"
+ui.check.result-line-node: "{metric} {node} ({aggregate}) {value} (target {op} {target})"
+ui.check.window: "Dari detik {from} sampai {to}"
+ui.check.seeds: "{passed} dari {total} seed lolos"
+ui.check.seeds.explain: "Tiap seed adalah satu putaran simulasi dengan urutan acak berbeda untuk desain yang sama. Satu seed lolos bila semua targetnya terpenuhi."
+ui.check.pass: "Lolos"
+ui.check.fail: "Belum lolos"
+ui.check.all-pass: "Semua target dan aturan terpenuhi."
+ui.check.some-fail: "Belum semua target dan aturan terpenuhi."
+# Spoken forms of the comparison operators of a target, for screen readers.
+ui.check.op-le: "maksimal"
+ui.check.op-ge: "minimal"
+ui.check.op-lt: "kurang dari"
+ui.check.op-gt: "lebih dari"
+
+ui.hint.show: "Tampilkan petunjuk"
+ui.hint.title: "Petunjuk {tier}"
+ui.hint.used: "Petunjuk dipakai: {used} dari {total}"
+ui.hint.none-left: "Semua petunjuk sudah dibuka."
+
+ui.debrief.title: "Pembahasan"
+ui.debrief.locked: "Pembahasan terbuka setelah kamu lolos, atau setelah {attempts} percobaan yang belum lolos."
+
+# ---------------------------------------------------------------------------------------------------------
+# Errors
+# ---------------------------------------------------------------------------------------------------------
+ui.error.generic: "Terjadi kesalahan. Coba lagi."
+ui.error.run-failed: "Simulasi berhenti karena kesalahan di simulator, bukan karena desainmu. Coba jalankan lagi."
+ui.error.budget-exceeded: "Simulasi dihentikan karena terlalu banyak kejadian. Coba desain yang lebih ringan."
+ui.error.lab-not-found: "Lab ini tidak ditemukan."
+ui.error.no-worker: "Browser ini tidak bisa menjalankan simulator."
+
+# ---------------------------------------------------------------------------------------------------------
+# Honesty badges (PLAN 9.3)
+# ---------------------------------------------------------------------------------------------------------
+honesty.modeled: "Dimodelkan"
+honesty.modeled.explain: "Perilakunya diperiksa terhadap teori antrean atau hasil yang terdokumentasi. Angkanya tetap masukan simulasi."
+honesty.illustrative: "Ilustratif"
+honesty.illustrative.explain: "Arah perilakunya masuk akal, tetapi angka dan bentuk kurvanya hanya ilustrasi, bukan ukuran sistem nyata."
+honesty.not-modeled: "Tidak dimodelkan"
+honesty.not-modeled.explain: "Simulator tidak meniru hal ini, jadi hasilnya tidak mencerminkannya."
+honesty.note: "Asumsi dan catatan lab"
+
+# ---------------------------------------------------------------------------------------------------------
+# Components (MP 4.3). Descriptions only for the components of the first labs.
+# ---------------------------------------------------------------------------------------------------------
+component.client: "Pengguna"
+component.client.description: "Pengguna yang mengirim permintaan, dengan batas waktu dan jumlah retry."
+component.dns: "DNS"
+component.load-balancer: "Load balancer"
+component.api-server: "Aplikasi"
+component.api-server.description: "Menerima permintaan dan mengerjakannya dengan sejumlah thread di tiap instance."
+component.cache: "Cache"
+component.cache.description: "Menyimpan hasil bacaan yang sering diminta supaya tidak selalu ke database."
+component.db: "Database"
+component.db.description: "Database yang melayani bacaan dan tulisan lewat sejumlah koneksi."
+component.queue: "Message queue"
+component.worker: "Worker"
+component.object-storage: "Object storage"
+component.cdn: "CDN"
+component.rate-limiter: "Rate limiter"
+component.external-dependency: "Dependency eksternal"
+
+# ---------------------------------------------------------------------------------------------------------
+# Parameters of the components of the first labs (caching and the four Unit 0 labs), and of traffic
+# ---------------------------------------------------------------------------------------------------------
+param.timeout-ms: "Timeout"
+param.retries: "Jumlah retry"
+param.instances: "Jumlah instance"
+param.threads: "Thread per instance"
+param.service-ms: "Waktu layanan"
+param.mode: "Mode cache"
+param.capacity-pct: "Kapasitas cache"
+param.capacity-pct.description: "Persentase dari seluruh kunci yang muat di cache."
+param.ttl-s: "TTL"
+param.ttl-s.description: "Lama sebuah nilai dipakai sebelum diambil ulang dari database, dalam detik."
+param.pool: "Koneksi database"
+param.pool.description: "Jumlah koneksi ke database yang boleh dipakai bersamaan."
+param.read-ms: "Waktu baca"
+param.write-ms: "Waktu tulis"
+param.cores: "Core CPU"
+param.cores.description: "Jumlah core CPU database yang mengerjakan query bersamaan."
+param.index-count: "Jumlah index"
+param.index-count.description: "Jumlah index pada tabel. Tiap index memperlambat setiap tulisan."
+
+value.look-aside: "Cache-aside"
+value.read-through: "Read-through"
+
+traffic.rate: "Laju permintaan"
+traffic.read-share: "Porsi bacaan"
+traffic.keys: "Jumlah kunci"
+traffic.skew: "Skew popularitas kunci"
+traffic.skew.description: "Makin besar, makin sedikit kunci yang menyerap sebagian besar permintaan."
+
+# ---------------------------------------------------------------------------------------------------------
+# Policies (MP 4.3) and scenarios (MP 4.4)
+# ---------------------------------------------------------------------------------------------------------
+policy.timeout: "Timeout"
+policy.retry: "Retry"
+policy.circuit-breaker: "Circuit breaker"
+policy.idempotency-key: "Idempotency key"
+
+scenario.traffic-spike: "Lonjakan trafik"
+scenario.instance-crash: "Instance mati"
+scenario.slow-dependency: "Dependency lambat"
+scenario.dependency-errors: "Dependency error"
+scenario.cache-flush: "Cache dikosongkan"
+scenario.hot-key: "Hot key"
+scenario.write-burst: "Lonjakan tulis"
+scenario.bad-deploy: "Deploy bermasalah"
+
+# ---------------------------------------------------------------------------------------------------------
+# Metrics (MP 4.5) and how they are aggregated in a target
+# ---------------------------------------------------------------------------------------------------------
+metric.offered-rps: "Permintaan masuk"
+metric.throughput-rps: "Throughput"
+metric.goodput-rps: "Goodput"
+metric.error-rate: "Tingkat error"
+metric.attempt-error-rate: "Error per percobaan"
+metric.latency-ms: "Latency"
+metric.latency-p50: "Latency p50"
+metric.latency-p95: "Latency p95"
+metric.latency-p99: "Latency p99"
+metric.utilization: "Utilisasi"
+metric.queue-length: "Panjang antrean"
+metric.queue-age: "Lama tunggu terlama"
+metric.in-flight: "Permintaan dalam sistem"
+metric.amplification: "Penggandaan beban"
+metric.cache-hit-ratio: "Hit ratio cache"
+metric.replica-lag: "Replica lag"
+metric.stale-read-ratio: "Porsi bacaan basi"
+metric.duplicate-effects: "Efek terduplikasi"
+metric.shed-rate: "Permintaan ditolak"
+metric.breaker-open-time: "Lama breaker terbuka"
+metric.node-status: "Status node"
+
+aggregate.mean: "Rata-rata"
+aggregate.max: "Maksimum"
+aggregate.p99: "p99"
+
+unit.ms: "ms"
+unit.s: "detik"
+unit.rps: "req/s"
+unit.percent: "%"
+
+# ---------------------------------------------------------------------------------------------------------
+# Mechanism templates (MP 6.2): the one line under a grading result that says what the engine measured.
+# The grader chooses a template from the measured values; each placeholder is {node} (the display name of the
+# node), {other} (a second node) or a metric id in snake case (its value, formatted with its unit). When a
+# template has {other}, its metric placeholders are the metric of {other}; otherwise of {node}.
+# ---------------------------------------------------------------------------------------------------------
+mechanism.amplification: "{node} menerima {amplification} dari jumlah permintaan asli karena percobaan ulang."
+mechanism.cache-hit: "Cache menjawab {cache_hit_ratio} dari semua bacaan, jadi hanya sisanya yang sampai ke {node}."
+mechanism.cache-cold: "Hit ratio cache hanya {cache_hit_ratio}, jadi banyak bacaan diteruskan ke {node}."
+mechanism.saturated: "{node} terpakai {utilization} dan antreannya terus memanjang, jadi permintaan makin lama menunggu."
+mechanism.headroom: "{node} hanya terpakai {utilization}: masih banyak kapasitas yang menganggur."
+mechanism.slot-starved: "Permintaan antre menunggu koneksi di {node}, padahal {other} hanya terpakai {utilization}."
+mechanism.failures: "Sebanyak {error_rate} permintaan akhirnya gagal, ditolak, atau melewati batas waktu."
+mechanism.shed: "{node} menolak permintaan masuk sebanyak {shed_rate}."
