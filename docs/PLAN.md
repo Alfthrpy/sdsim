@@ -73,7 +73,7 @@ The simulator is built as a **reusable library** (ADR 0003): components are regi
 | OD-2 | Static hosting | **Decided (ADR 0003 #14):** GitHub Pages; Render static is the fallback | owner | S-060 (deploy) |
 | OD-3 | Where the beta learner app lives | **Decided (ADR 0003 #14):** `sdsim/apps/web`, reading a pinned `sdlab` content bundle at build time | owner | S-100 |
 | OD-4 | The v1 lab list | Open. S-011 produces a matrix with a recommendation per concept; owner approves. Default: drop `lab` from not-modelable concepts. Does not block early access | owner (prepared by S-011) | S-081 and later; sdlab Unit 1+ lab writing |
-| OD-5 | Unit 0 lab scope | **Decided (ADR 0003 #11):** one lab owned by `single-machine-limits`, secondary `connection-pooling`; threads and pool only, all `modeled`; CPU, memory, disk in lesson and quiz; `indexes-query-basics` has no lab; the illustrative pool-contention curve (S-025b) is not in early access | owner | — (the owner writes the spec in sdlab) |
+| OD-5 | Unit 0 lab scope | **Decided (ADR 0003 #11):** one lab owned by `single-machine-limits`, secondary `connection-pooling`; threads and pool only, all `modeled`; CPU, memory, disk in lesson and quiz; `indexes-query-basics` has no lab; the illustrative pool-contention curve (S-025b) is not in early access. **Confirmed again on 2026-12-04** when `sdlab` shipped three Unit 0 labs: `sdlab` adjusts; `sdsim` adds no `cores`, `index_count` or pool-contention support for them (S-104) | owner | — (the owner writes the spec in sdlab) |
 | OD-6 | Confirm D8 and D11 | **Decided (ADR 0003 #14):** both confirmed | owner | — |
 | OD-7 | Build our own engine or adopt an MIT engine | Open until SG0. Spike D is narrowed to "borrow ideas, not code": ADR 0003 decisions 1, 2 and 4 make adoption unlikely. Default and estimates assume **build** | owner at SG0 | S-020 |
 | OD-8 | Topology rendering (React Flow vs SVG) | Open until SG0, from spike C. Expected: SVG | owner at SG0 | S-061 |
@@ -567,13 +567,14 @@ sdsim agents never edit sdlab; they propose (MP 10.2 rule 6).
 | P-12 (MP 5.6) | `validate.py` and `board.py` accept `sdsim:` dependencies (MP wrote `stud-sim:`), read from `backlog/external.yaml`, with fixture tests | before any `sdsim:` edge in sdlab |
 | P-05/P-13 (MP 5.6) | Vendor `contracts/sim/`, implement C01-C04, C10, C11 with fixture tests, add `jsonschema` 4.26.0, add the pinned `lab-ci` step to sdlab CI; update content-schema §5 "Not yet specified" from the contract | S-080 |
 | OD-4 follow-up | Edit `concepts.yaml` `formats` per the approved lab matrix (S-011) | before Unit 1+ labs are written |
-| Unit 0 lab | A P1-048 sub-ticket writes and calibrates the Unit 0 lab spec | S-080 |
+| Unit 0 lab | A P1-048 sub-ticket writes and calibrates the Unit 0 lab spec. Three illustrative specs already exist (2026-12-04); this ticket is the rewrite described in the OD-5 (S-104) row below, and is the `sdlab:<Unit 0 lab spec ticket>` that S-080 waits for | S-080 |
 | P-16 | Migrate `caching-basics/lab.yaml` from 0.1.0 to 1.0.0 | after S-072 |
 | R10 | Fix the `restart-herd` example in content-schema §6 | when P-05 runs |
 | ADR 0007 | Its "Open: where the code lives" line is stale (sdsim exists, ADR 0002 here) | any sdlab docs ticket |
 | R24 (ADR 0003 #3) | Move `keys` and `skew` from the `cache` node to `traffic` in `caching-basics/lab.yaml` and content-schema §5 (and the lab template); `capacity_pct` stays on the cache as % of `traffic.keys` | before S-010 fixtures are final; at the latest before `contract-v0.1.0` |
 | ADR 0003 #9 | The owner writes the Unit 0 lab spec (OD-5 scope: threads and pool only) | S-080; the public API lock (S-072) |
-| ADR 0003 #11 | Remove `lab` from `indexes-query-basics` formats in `concepts.yaml` | before Unit 0 content is published |
+| ADR 0003 #11 | Remove `lab` from `indexes-query-basics` formats in `concepts.yaml` and delete its `lab.yaml` in the same change (removing only `lab` from `formats` leaves a lab for a concept that has none, and `validate.py` warns; deleting only the file makes `validate.py` fail the concept at `review`) | before Unit 0 content is published |
+| OD-5 (S-104) | Reduce the three Unit 0 labs to one, in one `sdlab` change: list `connection-pooling` in `secondary_concepts` of `single-machine-limits/lab.yaml` (it keeps `lab` in `formats`; `validate.py` counts a secondary concept as having its lab) and delete `content/concepts/connection-pooling/lab.yaml`; delete `content/concepts/indexes-query-basics/lab.yaml` together with the `formats` edit above; rewrite `single-machine-limits/lab.yaml` for threads and pool only, all `modeled` (no `illustrative`, no `cores`); calibrate with the pinned CLI after the contract release. This is the Unit 0 lab spec ticket of the previous row | before Unit 0 content is published; S-080 |
 | P-10 | P1-064 (G3) done criteria add "all labs pass the pinned simulator lab CI" | before G3 |
 
 ---
@@ -637,7 +638,7 @@ If SG0 is NO-GO (A1-A3 fail and no fallback works), stop after day 7 and revise 
 2. **Day 1-2:** review and merge S-001 (toolchain; `review: human`).
 3. **About day 6:** S-008: record the reference laptop model and CPU (this machine, unless you name another), your phone model, and try the spike C prototype on your phone (C2: finish the caching tune task without pinch-zoom).
 4. **About day 7:** SG0 (S-007): go/no-go, canvas choice (OD-8), build vs adopt (OD-7). Decide the lab list from S-011 (OD-4).
-5. **In sdlab:** write the Unit 0 lab spec (OD-5 scope, ADR 0003 #9); let sdlab sessions create P-12, P-05 and the `keys`/`skew` move (section 10.4).
+5. **In sdlab:** write the Unit 0 lab spec (rewrite the three illustrative drafts into one, see the OD-5 (S-104) row) (OD-5 scope, ADR 0003 #9); let sdlab sessions create P-12, P-05 and the `keys`/`skew` move (section 10.4).
 6. **BG1 (S-071):** use the caching lab and the quiz on your phone; write down what confused you and how long it took.
 7. **BG2:** try the Unit 0 lab (early access reached).
 8. **LG:** approve the contract and public API 1.0.0 freeze (S-072) after G3 and G4 pass.
