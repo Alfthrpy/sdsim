@@ -5,7 +5,7 @@ milestone: S0
 type: decision
 owner: agent
 review: agent
-status: in-progress
+status: done
 priority: medium
 depends_on: []
 estimate: 1
@@ -29,10 +29,15 @@ On 2026-12-04 the owner confirmed OD-5 (ADR 0003 #11) after seeing that `sdlab` 
 
 ## Done criteria
 
-- [ ] OD-5 row and 10.4 updated
-- [ ] No file of `sdlab` changed
-- [ ] `python scripts/validate.py` passes
+- [x] OD-5 row and 10.4 updated
+- [x] No file of `sdlab` changed
+- [x] `python scripts/validate.py` passes
 
 ## Notes
 
-(Filled in during the work.)
+- `docs/PLAN.md`: OD-5 row confirms the decision (2026-12-04); section 10.4 has one new row (the rewrite of the three Unit 0 specs into one) and two rows reworded; section 13 item 5 points to it.
+- Checked read-only against `sdlab` (clean checkout, nothing edited): `secondary_concepts` is a field of `lab.yaml`, not of `concepts.yaml`; `scripts/validate.py` counts a secondary concept as having its lab, so `connection-pooling` keeps `lab` in `formats`.
+- **Coupling found by review:** in `sdlab`, removing `lab` from `formats` while the `lab.yaml` exists is only a warning, and deleting the `lab.yaml` while `lab` stays in `formats` is an error once the concept is at `review`. The two edits for `indexes-query-basics` must be one change; the 10.4 row now says so.
+- The new 10.4 row is the `sdlab:<Unit 0 lab spec ticket>` that S-080 waits for; there is no second ticket for it.
+- Not verified: that `threads` and `pool` will be `modeled` with evidence (no catalog yet, S-010b), and whether the objectives of `single-machine-limits` can be practised with threads and pool only; that is S-080's check and the sdlab authors' call.
+- Review: `code-reviewer`, pass with minor fixes, all applied.
