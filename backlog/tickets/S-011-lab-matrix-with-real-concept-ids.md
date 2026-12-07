@@ -5,7 +5,7 @@ milestone: S1
 type: lab
 owner: agent
 review: human
-status: done
+status: review
 priority: high
 depends_on: [S-010]
 estimate: 1
@@ -36,4 +36,4 @@ Per lab concept: modelability, needed components, owning vs secondary concept, r
 - Review: `model-reviewer`, pass with minor fixes. The reviewer could not read the master plan, so metric ids, MP lab ids and MP labels were checked by the author only. Fixed after review: evidence per planned label (section 2.1), `cascading-failure` made conditional on V4(a), `rate-limiting` counted 0/4 and merged into `load-shedding`, `single-machine-limits` and `caching-basics` counts, explicit concept lists in the `sdlab` proposal, ticket columns, C12 as the guard for timeout labs, `delivery-semantics` idempotent flag labelled illustrative, gaps G13 to G15, and an explicit selection rule.
 - Owner to do: decide the six questions in section 8 (OD-4). Then an `sdlab` session turns section 7 into a ticket.
 - After approval: update `docs/PLAN.md` OD-4 and R4 and `docs/HANDOFF.md` (24 vs 25).
-- 2026-12-07: OD-4 decided in ADR 0005 (the matrix's recommended answers, delegated by the owner in chat); status set to `done`. The `sdlab` edits of section 7 are proposals for an `sdlab` session.
+- 2026-12-07: OD-4 decided in ADR 0005 (the matrix's recommended answers, delegated by the owner in chat); the ticket stays in `review` (`review: human`) until the owner confirms. The `sdlab` edits of section 7 are proposals for an `sdlab` session.

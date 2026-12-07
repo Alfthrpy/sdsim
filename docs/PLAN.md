@@ -207,7 +207,7 @@ Boring, widely used, MIT/ISC/Apache-2.0, pinned exact versions (`save-exact`), o
 | Types from schema | json-schema-to-typescript 16.0.0 (build step) | MIT | Spec types are generated, never hand-copied |
 | TS script runner | tsx 4.23.15 | MIT | `contract/build.ts`, CLI dev runs |
 | Bundler / dev server | Vite 8.3.8 | MIT | Static build, module Workers, sub-path base |
-| UI framework | React 19.3.1 + react-dom | MIT | Most widely known by agents; required if spike C picks React Flow. Fallback if the 300 KB budget fails: Preact via `preact/compat` |
+| UI framework | React 19.3.1 + react-dom | MIT | Most widely known by agents (React Flow is not used, ADR 0005). Fallback if the 300 KB budget fails: Preact via `preact/compat` |
 | Topology | Hand-written SVG (ADR 0005); @xyflow/react 12.12.1 is not used | — | Decided at SG0 from spike C (OD-8) |
 | Charts | uPlot 1.6.32 | MIT | MP R4; small and fast for time series |
 | Styling | Plain CSS with CSS modules (Vite built-in), CSS custom properties for tokens | — | No CSS framework to learn or update |
@@ -248,7 +248,7 @@ Not chosen: pnpm or yarn (extra tool, no gain at this size), Biome (ESLint's res
 | Risk retired early | By |
 | --- | --- |
 | The engine is too slow or non-deterministic on a phone (A-M1, A-E1) | Spike A measures before any component work; I0 runs on the real phone |
-| The mobile UI does not work at 360 px | Spike C and the owner's phone trial before SG0; I0 again on the deployed site |
+| The mobile UI does not work at 360 px | Spike C; the owner's phone trial (S-008) was not done before SG0 (ADR 0005), so I0 on the deployed site is the first check on the real phone |
 | The contract cannot express real specs | S-010 must accept the real caching `lab.yaml` and sdlab's own fixtures before the runtime is written |
 | A lab teaches a false mechanism | The caching slice is the first lab to pass MP 6.4 lab CI and V4(d) (cold-cache shape) |
 | Two repos drift | BG2 forces the full contract release → vendor → pinned CLI loop with only two labs in existence |
@@ -281,7 +281,7 @@ LG adds: S-016, S-017, S-018, S-019, S-072: **5 agent sessions**. None of them i
 | Milestone | Entry | Deliverables | Exit gate (measurable) | Owner decisions | Agent sessions |
 | --- | --- | --- | --- | --- | --- |
 | **S0 Bootstrap & spikes** | Plan approved; OD-1 remote created (or work proceeds locally with PRs queued) | Toolchain and CI (S-001), `sdlab:` deps (S-002), spike A kernel and measurements (S-003), spike C mobile prototype (S-005), spike D (S-006), owner measurements (S-008) | **SG0 (S-007)**: GO when A1-A3 pass and A5 or its precompute fallback works (MP 9). Canvas choice recorded; build vs adopt recorded; D8/D11 confirmed. Recorded as an ADR | OD-1, OD-6, OD-7, OD-8 | 7 |
-| **S1 Contract v0** | S-001 done | JSON Schema for lab specs, component descriptor format, conformance fixtures, `id.yaml` v0, lab matrix (the generated catalog and the first release move to S-010b in S2, because the catalog is built from components, ADR 0003 #1) | the real `caching-basics/lab.yaml` (with `keys`/`skew` under `traffic`) validates against the schema; every valid and invalid fixture from `sdlab/tests/test_labs.py` that concerns structure gets the same verdict from Ajv; owner approved the lab list (S-011) | OD-4 | 3 |
+| **S1 Contract v0** | S-001 done | JSON Schema for lab specs, component descriptor format, conformance fixtures, `id.yaml` v0, lab matrix (the generated catalog and the first release move to S-010b in S2, because the catalog is built from components, ADR 0003 #1) | the real `caching-basics/lab.yaml` (with `keys`/`skew` under `traffic`) validates against the schema; every valid and invalid fixture from `sdlab/tests/test_labs.py` that concerns structure gets the same verdict from Ajv; the lab list is decided (OD-4, ADR 0005; S-011) | OD-4 | 3 |
 | **S2 Caching vertical slice (BG1)** | SG0 GO; S-010 done | Process runtime and `docs/api.md` (S-015), generated catalog and `contract-v0.1.0` (S-010b), engine run control, metrics, service node, client (basic), cache, db (pool), validation suite, lab runtime, lab CI checker, web shell, tune UI, charts, result view, content bundle, quiz player (lesson view if OD-10) | **BG1 (S-071)**: (1) caching lab: baseline fails ≥ 9/10 seeds, reference passes 10/10 with MP 6.4 margins, both wrong answers fail ≥ 9/10; (2) V1 (M/M/1, M/M/4, M/D/1, M/G/1, fan-out), V2, V4(d), V6, V7 green in CI; (3) on the owner's phone: no horizontal scroll at 360 px, every control ≥ 44 px, grading of the caching lab finishes in ≤ 5 s with a progress bar, the owner reaches a pass without pinch-zoom; (3b) the owner plays the baseline of the caching lab, sees the database strain or fail, scrubs the timeline and plays again after an edit; (4) the owner finishes the caching-basics quiz (all 5 question types render and score); (5) lab page JS ≤ 300 KB gzip; (6) owner findings recorded in S-071 Notes | — (OD-2, OD-3, OD-10 decided) | 27 (incl. S-052 if done early; 26 without) |
 | **BG2 Unit 0 lab** (milestone label S4, done before S3) | BG1 passed; the owner has written the Unit 0 lab spec in sdlab (ADR 0003 #9) | Released contract and CLI, drift check running lab CI, traffic-spike/cache-flush scenarios, Unit 0 engine needs | `sim-v0.x` tarball runs in `sdlab` CI; `sdlab` lab CI green for the caching lab and the Unit 0 lab at the pinned CLI; the owner runs the Unit 0 lab on a phone. **Early access reached** | none | 4 (S-012, S-053, S-030a, S-080); S-011 and S-052 are counted in S1/S2 |
 | **LG Library gate** (ADR 0003) | BG2 done (S-016 and S-017 may start after BG1 on a free track) | G3 queue + worker (minimal), sandbox CLI and HTML report, G4 external rate limiter in `sandbox/`, sandbox dev page, contract 1.0.0 | G1-G4 run on the same engine; same seed gives the same hash; **no diff in `packages/engine` between the G1 commit and the G4 commit** other than bug fixes recorded in the CHANGELOG; G4 uses only public entry points (lint green); `docs/api.md` matches the exports; `contract-v1.0.0` tagged with a migration note | owner approves the freeze (S-072, `review: human`) | 5 |
@@ -324,7 +324,7 @@ Legend. **Δ**: `=` kept from MP 10.4; `C` changed; `A` added; `D` dropped. **Sl
 | S-003 | Spike A: kernel in `packages/engine` (heap, clock, RNG streams, M/M/c station, Worker bridge); measure A1-A6, **including the generator-process path** (ADR 0003 #2): an M/M/c station written as a generator process must meet the same budgets | spike | S-001 | 2 | agent | `packages/engine/src/kernel`, `docs/spikes/A.md` | C (R12: code kept) | B1 |
 | S-005 | Spike C: mobile tune-mode prototype, React Flow vs SVG, bottom sheet, one uPlot chart; measure C1, C3, C4; prepare C2 for the owner | spike | S-001 | 2 | agent | `docs/spikes/C.md`, prototype branch, screenshots | = | B1 |
 | S-006 | Spike D, narrowed: borrow ideas, not code, from Breakscale and loadsketch (component set, scenario injection, model docs); score D1-D6 with evidence; confirm or reject "build" against ADR 0003 decisions 1, 2, 4 | spike | S-003 | 1 | agent | `docs/spikes/D.md` | = | B1 |
-| S-007 | SG0: go/no-go, canvas, build vs adopt, confirm D8/D11 | decision | S-003, S-005, S-006, S-008 | owner 1 h | none | ADR (next free number) | = | B1 |
+| S-007 | SG0: go/no-go, canvas, build vs adopt, confirm D8/D11 | decision | S-003, S-003b, S-005, S-006 | owner 1 h | none | ADR (next free number) | = | B1 |
 | S-008 | Owner measurements: reference laptop model and CPU; phone model; C2 phone trial of the spike C prototype | decision | S-005 | owner 1 h | none | `docs/spikes/C.md` Notes, `docs/spikes/A.md` device line | A (MP folded this into spikes; an agent cannot do it) | B1 |
 | S-009 | Owner setup: GitHub remote, visibility, license, Pages enabled (OD-1, OD-2) | infra | — | owner 0.5 h | none | remote, `LICENSE` | A | B1 |
 | ~~S-004~~ | Spike B | — | — | — | — | — | D: merged into S-041 (R11) | — |
@@ -357,7 +357,7 @@ Legend. **Δ**: `=` kept from MP 10.4; `C` changed; `A` added; `D` dropped. **Sl
 | S-051 | Lab CI checker: baseline, reference, wrong answers, margins, flake check, time budget, C12-C13 | validation | S-050 | 1 | agent | `packages/cli` (lab-ci), `validation/labs` | = | B1 |
 | S-060 | Web shell: Vite app, Worker bridge (from spike A), hash routes, mobile layout, Pages deploy (`pages.yml`), Playwright smoke at 360 x 800 | ui | S-007, S-013, S-009 | 2 | agent | `apps/web`, `pages.yml` | = | B1 |
 | S-061 | Topology view and parameter sheet (tune mode), honesty badges | ui | S-060 | 2 | agent | `packages/ui/{topology,sheet}` | = | B1 |
-| S-062 | Time-series charts and metric cards with target lines (uPlot, 10 Hz); I0 demo page (M/M/c station on the S-020 protocol, oracle value shown) | ui | S-060, S-021, S-022 | 1 | agent | `packages/ui/charts` | = | B1 |
+| S-062 | Time-series charts and metric cards with target lines (uPlot, 10 Hz); I0 demo page (M/M/c station on the S-020 protocol, oracle value shown; the owner opens it on the phone and records grading time, the first phone measurement, S-008) | ui | S-060, S-021, S-022 | 1 | agent | `packages/ui/charts` | = | B1 |
 | S-068 | Grading result view: per-target value vs target, structural rule feedback, mechanism line, tiered hints, debrief rule A4, progress bar | ui | S-061, S-050 | 1 | agent | `packages/ui/result` | A (R19) | B1 |
 | S-063a | Play replay of the recorded run: timeline with play, pause, speed and scrubber; node states ok / strained / failing with labels; captions from `case.timeline`; chart follows the timeline (docs/design/lab-flow.md) | ui | S-061, S-062, S-021, S-050 | 1 | agent | `packages/ui/play` | A (S-103; owner asked for a play mode in the MVP) | B1 |
 | S-070 | Vertical slice: caching lab from sdlab end to end; lab CI and V5 subset for L05; propose recalibration to sdlab if needed | lab | S-023a, S-024, S-025a, S-040, S-051, S-061, S-062, S-068, S-063a | 1 | agent | `validation/labs/caching-basics`, Notes | C: deps updated (R8); `sdlab:P1-032` is done | B1 |
@@ -437,7 +437,7 @@ Each S-08x only covers engine needs and verification; each lab is authored and c
 1. **S-001** toolchain and CI (owner does S-009 the same day)
 2. **S-003** spike A (2 sessions)
 3. **S-010** contract v0.1.0 (2 sessions; parallel track)
-4. **S-005** spike C (2 sessions; then the owner does S-008)
+4. **S-005** spike C (2 sessions; the owner's S-008 phone trial is still open and is first needed at I0, see ADR 0005)
 5. **S-011** lab matrix (early, because sdlab's Unit 0 production needs OD-5 before it writes the Unit 0 lab)
 6. **S-006** spike D
 7. **S-002** `sdlab:` dependencies
@@ -599,7 +599,7 @@ Also tracked from MP 11.1, lower ranked here: K5 scope creep (now also from the 
 ### 11.1 Assumptions the owner must confirm
 
 1. Capacity: two tracks with an irregular workload (OD-9, decided); no dates are promised.
-2. This Fedora machine is the reference laptop for A4/A5 and SC5 (owner records the model and CPU in S-008).
+2. This Fedora machine is the reference laptop for A4/A5 and SC5 (owner records the model and CPU in S-008, still open; needed before S-040 asserts the perf budgets).
 3. The owner's own phone is the test phone (MP Q7); its model is recorded in S-008.
 4. The beta app (quiz, lesson pages) lives in `sdsim/apps/web` (OD-3, decided).
 5. Public repo, MIT code license, GitHub Pages (OD-1, OD-2, decided).
@@ -622,8 +622,8 @@ Also tracked from MP 11.1, lower ranked here: K5 scope creep (now also from the 
 | 3 | — | **S-003** session 2: M/G/1, tandem, Worker bridge, A3 in Chromium via Playwright, A4/A5/A6 measurements, `docs/spikes/A.md` | **S-010** session 2: fixtures (real caching lab, sdlab test fixtures, YAML dialect cases), S01/S02/S05/S06, `build.ts` |
 | 4 | — | **S-006** spike D | **S-005** spike C, session 1: SVG and React Flow prototypes at 360 px |
 | 5 | — | **S-002** `sdlab:` dependencies | **S-005** session 2: bottom sheet, uPlot, C1/C3/C4 measured; prototype reachable from the phone (Pages preview or LAN) |
-| 6 | S-008: phone trial (C2), laptop and phone models | **S-011** lab matrix (`review: human`) | **S-013** `id.yaml` v0 |
-| 7 | **S-007 SG0** (about 1 hour, from the one-page summary the agent prepares in S-006/S-005 Notes); decide OD-4 from S-011, OD-7 and OD-8 | — | — |
+| 6 | S-008: phone trial (C2), laptop and phone models (still open; SG0 was held without it, ADR 0005) | **S-011** lab matrix (`review: human`) | **S-013** `id.yaml` v0 |
+| 7 | **S-007 SG0**: held on 2026-12-07 by delegation (ADR 0005): OD-4 from S-011, OD-7 and OD-8 | — | — |
 | 8 | — | **S-020** run control and Worker protocol, then **S-015** process runtime | **S-060** web shell, session 1 |
 | 9 | — | **S-021** metrics recorder | **S-060** session 2: Pages deploy, Playwright smoke |
 | 10 | — | **S-022** service node, session 1 | **S-050** lab runtime, session 1 (then S-061; S-062 with the I0 page follows S-022 on day 11-12, and the owner opens I0 on the phone) |
@@ -636,8 +636,8 @@ If SG0 is NO-GO (A1-A3 fail and no fallback works), stop after day 7 and revise 
 
 1. **Today:** review and merge S-014 (this revision and ADR 0003); create the GitHub remote `Alfthrpy/sdsim` (public, MIT) and enable GitHub Pages (S-009).
 2. **Day 1-2:** review and merge S-001 (toolchain; `review: human`).
-3. **About day 6:** S-008: record the reference laptop model and CPU (this machine, unless you name another), your phone model, and try the spike C prototype on your phone (C2: finish the caching tune task without pinch-zoom).
-4. **About day 7:** SG0 (S-007): go/no-go, canvas choice (OD-8), build vs adopt (OD-7). Decide the lab list from S-011 (OD-4).
+3. **Still open (S-008):** record the reference laptop model and CPU (this machine, unless you name another), your phone model, and try the spike C prototype on your phone (C2: finish the caching tune task without pinch-zoom).
+4. **Done:** SG0 (S-007, ADR 0005): go, SVG (OD-8), build (OD-7), lab list (OD-4).
 5. **In sdlab:** write the Unit 0 lab spec (rewrite the three illustrative drafts into one, see the OD-5 (S-104) row) (OD-5 scope, ADR 0003 #9); let sdlab sessions create P-12, P-05 and the `keys`/`skew` move (section 10.4).
 6. **BG1 (S-071):** use the caching lab and the quiz on your phone; write down what confused you and how long it took.
 7. **BG2:** try the Unit 0 lab (early access reached).

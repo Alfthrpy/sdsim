@@ -1,6 +1,6 @@
 # Lab matrix (S-011)
 
-Input to **OD-4** (the v1 lab list). The owner decides; nothing here changes `sdlab` by itself. A lab is valid only in the intersection of what `sdlab` wants taught and what the catalog can simulate honestly (master plan 5.1).
+Input to **OD-4** (the v1 lab list). **Decided on 2026-12-07 by the owner's delegation in ADR 0005**: the recommendations below were adopted; the thin-labs question (4) had no recommendation and was decided as "keep for now". Nothing here changes `sdlab` by itself. A lab is valid only in the intersection of what `sdlab` wants taught and what the catalog can simulate honestly (master plan 5.1).
 
 - **Read on 2026-11-19:** `sdlab` `curriculum/concepts.yaml` at commit `55a509d` (50 concepts); the STUD Simulator Master Plan (Claude Docs, rev 97): component table 4.3, scenarios 4.4, metrics 4.5, grounding table R3, lab table R5; this repo's `docs/PLAN.md` and ADR 0003. Metric ids, master-plan lab ids (L01 to L16) and the master-plan labels quoted below were read from those tables by the author; the independent reviewer could not open the master plan and checked only against this repo and `sdlab`.
 - **Count:** 25 concepts list `lab` in `formats` (`docs/HANDOFF.md` says 24; the file says 25). All 25 have status `planned`.
@@ -180,7 +180,7 @@ The matrix needs these details and the plan does not fix them. Each is an open q
 
 A proposal; it goes to `sdlab` as a ticket made by an `sdlab` session (`docs/PLAN.md` 10.4), after the owner decides OD-4.
 
-> **Lab list for v1 (from `sdsim` S-011, approved by the owner on <date>).**
+> **Lab list for v1 (from `sdsim` S-011, decided by delegation, ADR 0005, 2026-12-07).**
 >
 > 1. In `curriculum/concepts.yaml`, remove `lab` from `formats` of: `indexes-query-basics`, `replication-lag-failover`, `isolation-levels`, `locks-leases-fencing`, `distributed-transactions`, `capacity-headroom`. These concepts keep lesson and quiz. Reason: the simulator does not model the behavior (`not-modeled`), or the lab is deferred.
 > 2. Keep `lab` on the 15 owning concepts, and write one lab for each: `single-machine-limits`, `latency-throughput`, `load-balancer-reverse-proxy`, `caching-basics`, `idempotency`, `replication`, `partitioning-sharding`, `message-queue`, `delivery-semantics`, `consistency-models`, `timeouts`, `retry-backoff-jitter`, `circuit-breaker`, `load-shedding`, `cascading-failure`.
