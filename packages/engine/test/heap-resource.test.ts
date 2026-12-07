@@ -3,7 +3,7 @@ import {
   EventHeap,
   hold,
   Kernel,
-  Resource,
+  Pool,
   SimInvariantError,
   spawn,
   type Process,
@@ -40,10 +40,10 @@ test("equal-time events leave the heap in insertion order", () => {
 
 test("a resource serves waiters in FIFO order and counts stuck processes", () => {
   const k = new Kernel();
-  const pool = new Resource(k, 1);
+  const pool = new Pool(k, 1);
   const served: number[] = [];
   function* user(id: number): Process {
-    yield pool.request();
+    yield pool.acquire();
     served.push(id);
     yield hold(1);
     pool.release();
@@ -58,10 +58,10 @@ test("a resource serves waiters in FIFO order and counts stuck processes", () =>
 
 test("a capacity-2 resource serves two at a time", () => {
   const k = new Kernel();
-  const pool = new Resource(k, 2);
+  const pool = new Pool(k, 2);
   const starts: number[] = [];
   function* user(): Process {
-    yield pool.request();
+    yield pool.acquire();
     starts.push(k.now);
     yield hold(1);
     pool.release();
@@ -73,16 +73,15 @@ test("a capacity-2 resource serves two at a time", () => {
 
 test("release without a request is an invariant error, bad capacity is rejected", () => {
   const k = new Kernel();
-  expect(() => new Resource(k, 1).release()).toThrow(SimInvariantError);
-  for (const bad of [0, -1, 1.5, Number.NaN])
-    expect(() => new Resource(k, bad)).toThrow(RangeError);
+  expect(() => new Pool(k, 1).release()).toThrow(SimInvariantError);
+  for (const bad of [0, -1, 1.5, Number.NaN]) expect(() => new Pool(k, bad)).toThrow(RangeError);
 });
 
 test("a process that never releases leaves its waiters visible", () => {
   const k = new Kernel();
-  const pool = new Resource(k, 1);
+  const pool = new Pool(k, 1);
   function* leaky(): Process {
-    yield pool.request();
+    yield pool.acquire();
   }
   for (let i = 0; i < 3; i++) spawn(k, leaky());
   expect(k.run()).toBe("drained");

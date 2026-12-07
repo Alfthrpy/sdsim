@@ -1,0 +1,69 @@
+# Public API
+
+Everything exported from a package's entry point is public and listed here, with the gate (ADR 0003 #5, #6) that uses it. A name that is not in this file must not be exported; `packages/engine/test/api-doc.test.ts` fails if `src/index.ts` and this file disagree. Until 1.0.0 (PLAN 9.6) a change here is a minor at most; after the freeze, a removed or changed entry is a major.
+
+Gates: **G1** caching lab (client, app, cache, db), **G2** Unit 0 lab (app threads, db pool), **G3** async queue and worker, **G4** a rate limiter written in `sandbox/`.
+
+## `@sdsim/engine`
+
+### Kernel and randomness
+
+| Export | What | Used by |
+| --- | --- | --- |
+| `Kernel` | Event loop: simulated clock, `schedule(delay, fn)`, `run({ untilTime, maxEvents })`, `log(type, node, request)`, `logHash` (streaming hash of the event log) | all gates; the determinism test |
+| `RunStatus` | Why `run` returned: `drained`, `time` or `budget` | all gates |
+| `stream(seed, componentId, purpose)` | The seeded stream of one component and purpose; streams are independent | all gates |
+| `RandomStream` | `uniform()` and `exponential(rate)`; every draw goes through the deterministic logarithm | all gates |
+| `EventHeap` | The `(time, seq)` min-heap behind the kernel | tests only; make it internal before 1.0.0 |
+| `SimInvariantError` | An engine invariant broke: a bug in a component or the engine, never a user mistake | all gates |
+
+### Processes: how a node handles a request (ADR 0003 #2, #4)
+
+A node's behavior is a generator `(request) => Process`. `yield` hands a command to the runtime; the value of `yield call(...)` is the callee's `Outcome`, for every other command it is `"ok"`.
+
+Rules a component author needs:
+
+- **Order at the same time.** Events at the same simulated time run in the order they were scheduled. A request reaches its callee at once, inside the caller's step; the callee's answer comes back as a separate event, scheduled after anything the callee scheduled before replying. A slot handed from `release()` to a waiter is such an event too, so an arrival at the instant of a release queues behind the waiters. Do not build behavior on exact ties (a rejection or a timeout at the same instant as a departure) without pinning it in a test.
+- **Release before reply.** `reply` ends the generator, so nothing after it runs. A slot that is not released is leaked silently: the next acquirers wait forever, and a drained run ends with `busy` above 0. The pool does not know who owns a slot. Check `busy === 0` and `waiting === 0` after a drained run.
+- **Every request is answered once.** A node that ends without `reply` or `handoff`, answers twice, or yields after its reply throws `SimInvariantError`. A cycle of nodes calling each other without a `hold` overflows the stack.
+- **Streams.** `env.rng(purpose)` returns the same stream object for the same purpose; draws continue its sequence.
+
+| Export | What | Used by |
+| --- | --- | --- |
+| `Behavior`, `Process`, `Command` | Types of a behavior, the generator it returns and what it may yield | all gates |
+| `Request` | `{ id, key }`: a request id and the key drawn from the traffic's seeded key stream | G1 (cache key); all gates carry it |
+| `Outcome` | `"ok"`, `"error"` or `"rejected"`: how a node answered | all gates |
+| `Node` | `{ id, index, type, downstream, behavior }`; `downstream` is the next nodes in edge order | all gates |
+| `hold(delay)` | Wait for simulated time | all gates |
+| `call(node, request)` | Forward downstream and wait for the answer; held pool slots stay held | G1, G2 |
+| `reply(outcome)` | Answer the sender and end this node's work on the request (release held pools first) | all gates |
+| `handoff(outcome)` | Answer the sender now and keep running; the sender does not wait for the rest | G3 (accept work, continue it), G1 (answer, then fill the cache) |
+| `spawn(kernel, process)` | Start a process with no sender: a client, a traffic source, a test | all gates |
+| `LogType` | The record types the runtime writes to the event log: `arrive`, `reply*`, `handoff*` | the golden hashes (not a gate) |
+| `Pool` | `capacity` slots, FIFO waiters, `acquire()` command, `release()`, `busy`, `waiting`; a slot may stay held across a `call`. A waiter cannot be withdrawn and the queue is not bounded (S-105) | G2 (threads, connection pool), G1, G3 |
+| `Station` | A `Pool` plus one sampled service time: `yield* station.serve()`; checked against M/M/4 | G1 (db), G3 (worker pool) |
+| `serviceSampler(kind, mu, rng)`, `ServiceKind` | Service-time distributions with mean `1 / mu` (exponential, deterministic, Erlang-4, hyperexponential) | G1, G2, G3 |
+
+### Registry (ADR 0003 #1)
+
+| Export | What | Used by |
+| --- | --- | --- |
+| `Registry` | Component types by id: `register(module, trust)`, `get`, `list`. Registration checks the descriptor | all gates; G4 registers from outside the packages |
+| `Trust`, `RegistryEntry` | `curated` (in the list the catalog is generated from) or `unverified` (sandbox). The registry cannot check the claim: only the code that builds the curated list may pass `curated` | G4, the sandbox report |
+| `ComponentModule` | `{ descriptor, create(env) => Behavior }`: what a component exports | all gates |
+| `ComponentDescriptor`, `Parameter`, `Metric`, `Honesty`, `Unit` | The descriptor types; they mirror `contract/descriptor.schema.json` | all gates; the catalog build (not written yet) |
+| `ParamValue`, `ResolvedParams` | A parameter value and the values after defaults were applied | all gates |
+| `NodeEnv` | What `create` receives: `id`, `kernel`, `params`, `downstream` (filled when edges are added, so read it when a request arrives), `rng(purpose)` | all gates |
+| `Network` | One run's topology: `add(id, type, params)`, `connect(from, to)` (edge order is call order), `node`, `nodes`. Cycles and duplicate edges are not rejected | all gates; the sandbox (G4) |
+| `checkDescriptor(descriptor)` | The checks JSON Schema cannot do (ids unique, `min <= max`, default inside range or enum), the honesty block's shape, and the schema's structure so a malformed descriptor gives problems, not a crash (rules D01 to D09, `contract/RULES.md`). Does not check that an evidence id names a real test | the catalog build (S-010b, not written yet) |
+| `resolveParams(descriptor, given)` | Fill defaults, reject unknown parameters (C13) and values outside the range (C04); never clamps | `Network`; the lab runtime (not written yet) |
+| `Problem`, `RegistryError` | `{ rule, path, message }` and the error that carries a list of them | `Network`, `Registry`; the lab runtime and CLI (not written yet) |
+
+### Test and measurement helpers (not part of the 1.0.0 API)
+
+Written for spike A (S-003) and used by the oracle tests and the browser benchmark. They are removed from the entry point, or moved to a test-only path, before the freeze.
+
+| Export | What |
+| --- | --- |
+| `runMMcCallbacks`, `runMMcProcesses`, `runTandemProcesses` | The same M/M/c station in callback and process style, and a three-station tandem |
+| `checkMMcConfig`, `MMcConfig`, `MMcResult`, `RunSummary` | Their configuration check and result types |
