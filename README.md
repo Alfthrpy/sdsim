@@ -46,4 +46,4 @@ python scripts/new_ticket.py "Ticket title" --milestone S0 --type spike
 
 ## License
 
-To be decided by the owner (the content repository `sdlab` uses MIT for code and CC BY 4.0 for content as interim defaults). No license file is added until then.
+MIT, see `LICENSE` (OD-1, ADR 0003 #12). The content repository `sdlab` keeps its own license for lessons and lab text.
