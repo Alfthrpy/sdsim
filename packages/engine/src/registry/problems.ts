@@ -1,6 +1,6 @@
 /** One finding about a descriptor or a parameter set, in the shape of PLAN 9.5. */
 export interface Problem {
-  /** Check id: C03 (id unknown), C04 (value outside the catalog), D01-D05 (descriptor self-consistency). */
+  /** Check id: C03 (type id unknown), C04 (value outside the catalog), C13 (unknown parameter, node or edge end), D01-D09 (descriptor self-consistency, contract/RULES.md). */
   readonly rule: string;
   /** Where, as a path such as `parameters[1].default` or `params.servers`. */
   readonly path: string;

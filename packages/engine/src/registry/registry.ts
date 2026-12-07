@@ -4,6 +4,7 @@ import { RegistryError } from "./problems.ts";
 
 /**
  * `curated`: in the list the contract catalog is generated from (honesty label backed by evidence tests).
+ * Only the code that builds that list (`packages/components`) may pass it; the registry cannot check this.
  * `unverified`: registered from outside that list, such as a sandbox component; it never reaches the
  * catalog and reports show it as such (ADR 0003 #1, PLAN 9.3).
  */

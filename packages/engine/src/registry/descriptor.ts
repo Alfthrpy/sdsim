@@ -76,7 +76,10 @@ export interface NodeEnv {
    * request arrives, not while creating the behavior.
    */
   readonly downstream: readonly Node[];
-  /** A seeded stream for this node and purpose; other streams are unaffected by its draws. */
+  /**
+   * The seeded stream for this node and purpose: the same object on every call with the same purpose
+   * (so draws continue the sequence), independent of every other node and purpose.
+   */
   rng(purpose: string): RandomStream;
 }
 

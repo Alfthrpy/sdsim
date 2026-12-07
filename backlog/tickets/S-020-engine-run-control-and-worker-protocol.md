@@ -19,7 +19,7 @@ Part of the MVP path (BG1 + BG2, "early access"). Source row: `docs/PLAN.md` sec
 
 ## Tasks
 
-init/edit/run/snapshot/result protocol, event budget (kernel built in S-003).
+init/edit/run/snapshot/result protocol, event budget (kernel built in S-003). Also from the S-015 review: after a drained run report slots that were never released (`Pool.busy`/`waiting` above 0) and requests that were never answered, as a `failed` result, so a leaking component is not silent.
 
 ## Done criteria
 

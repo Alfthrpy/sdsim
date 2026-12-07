@@ -13,6 +13,14 @@ export class Pool {
   #busy = 0;
   readonly #waiting: Array<() => void> = [];
   #head = 0;
+  readonly #grantSlot = (resume: () => void): boolean => {
+    if (this.#busy < this.#capacity) {
+      this.#busy++;
+      return true;
+    }
+    this.#waiting.push(resume);
+    return false;
+  };
 
   constructor(kernel: Kernel, capacity: number) {
     if (!Number.isInteger(capacity) || capacity < 1) {
@@ -22,17 +30,12 @@ export class Pool {
     this.#capacity = capacity;
   }
 
-  /** The command that takes a slot, waiting in line if none is free. */
-  acquire = (): Command => ({ kind: "acquire", pool: this });
-
-  /** Called by the runtime: take a slot now or wait in line. Returns true if granted at once. */
-  grant(resume: () => void): boolean {
-    if (this.#busy < this.#capacity) {
-      this.#busy++;
-      return true;
-    }
-    this.#waiting.push(resume);
-    return false;
+  /**
+   * The command that takes a slot, waiting in line if none is free. The runtime calls the command's
+   * `grant`: it takes a slot now (returns true) or queues the resume callback (returns false).
+   */
+  acquire(): Command {
+    return { kind: "acquire", grant: this.#grantSlot };
   }
 
   /** Slots currently granted. */
@@ -44,15 +47,17 @@ export class Pool {
     return this.#capacity;
   }
 
-  /** Number of processes waiting for a slot. Non-zero after a run means processes are stuck. */
+  /** Number of processes waiting for a slot. After a run that drained, non-zero means processes are stuck; a run stopped by a time limit may legitimately leave a line. */
   get waiting(): number {
     return this.#waiting.length - this.#head;
   }
 
   /**
    * Free a slot; the next waiter gets it at the same simulated time, in FIFO order.
-   * Contract: a process must release exactly once per granted acquire, also when it ends early;
-   * a process that throws while holding a slot leaks it.
+   * Contract: a process must release exactly once per granted acquire, before its `reply` (the reply ends
+   * the generator, so nothing after it runs), also when it ends early; a slot that is never released
+   * is leaked silently, so a drained run should end with `busy === 0`. The pool does not know which
+   * process owns a slot.
    */
   release(): void {
     if (this.#busy < 1) throw new SimInvariantError("release without a granted acquire");

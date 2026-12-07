@@ -4,8 +4,9 @@ import { expect, test } from "vitest";
 const entry = readFileSync(new URL("../src/index.ts", import.meta.url), "utf8");
 const doc = readFileSync(new URL("../../../docs/api.md", import.meta.url), "utf8");
 
-/** Every name in an `export { ... } from` block of the entry point. */
+/** Every name in an `export { ... }` block of the entry point; `export *` and other forms are refused. */
 function exportedNames(source: string): string[] {
+  expect(source).not.toMatch(/export\s+(\*|const|function|class|let|var|default)/);
   const names: string[] = [];
   for (const block of source.matchAll(/export\s*(?:type\s*)?\{([^}]*)\}/g)) {
     for (const part of (block[1] as string).split(",")) {
@@ -16,17 +17,17 @@ function exportedNames(source: string): string[] {
   return names;
 }
 
-test("docs/api.md lists every export of the engine entry point, and nothing else", () => {
+test("docs/api.md has a table row for every export of the engine entry point, and no other rows", () => {
   const exported = exportedNames(entry);
   expect(exported.length).toBeGreaterThan(20);
+  // A row documents the names in its first cell: | `A`, `B(x)` | what | used by |
   const documented = new Set<string>();
-  for (const match of doc.matchAll(/`([A-Za-z][A-Za-z0-9]*)(?:\(|`|,)/g)) {
-    documented.add(match[1] as string);
+  for (const row of doc.matchAll(/^\|([^|\n]+)\|/gm)) {
+    for (const match of (row[1] as string).matchAll(/`([A-Za-z][A-Za-z0-9]*)/g)) {
+      documented.add(match[1] as string);
+    }
   }
-  const undocumented = exported.filter((name) => !documented.has(name));
-  expect(undocumented).toEqual([]);
-  // Names in the tables that the entry point does not export (a stale row).
+  expect(exported.filter((name) => !documented.has(name))).toEqual([]);
   const exportSet = new Set(exported);
-  const inTables = [...doc.matchAll(/^\| `([A-Za-z][A-Za-z0-9]*)/gm)].map((m) => m[1] as string);
-  expect(inTables.filter((name) => !exportSet.has(name))).toEqual([]);
+  expect([...documented].filter((name) => !exportSet.has(name))).toEqual([]);
 });

@@ -24,6 +24,11 @@ const HANDOFF_TYPE: Record<Outcome, number> = {
   rejected: LogType.handoffRejected,
 };
 
+// Ordering rule (docs/api.md): events at the same simulated time run in the order they were scheduled.
+// A request arrives at its callee synchronously, inside the caller's step; the answer comes back as a
+// separate event scheduled after anything the callee scheduled before replying. A pool slot handed to
+// a waiter is also a scheduled event, so a same-instant arrival queues behind it.
+
 /** Where a node's answer goes: one per request being served. */
 interface Link {
   readonly node: Node;
@@ -64,7 +69,7 @@ function drive(kernel: Kernel, process: Process, link: Link | undefined): void {
           kernel.schedule(command.delay, () => step("ok"));
           return;
         case "acquire":
-          if (!command.pool.grant(() => step("ok"))) return;
+          if (!command.grant(() => step("ok"))) return;
           break;
         case "call":
           // The answer comes back as its own event, so a reply never runs inside the callee's step.

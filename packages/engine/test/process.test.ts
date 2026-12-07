@@ -188,6 +188,126 @@ describe("misuse is an invariant error, not silence", () => {
   });
 });
 
+describe("pool order", () => {
+  test("waiters resume in arrival order, and an arrival at the instant of a release queues behind them", () => {
+    const k = new Kernel();
+    const pool = new Pool(k, 1);
+    const order: string[] = [];
+    const user = (name: string, work: number): Process =>
+      (function* (): Process {
+        yield pool.acquire();
+        order.push(name);
+        yield hold(work);
+        pool.release();
+      })();
+    spawn(k, user("a", 2)); // takes the slot at 0, releases at 2
+    spawn(k, user("b", 1)); // waits
+    spawn(k, user("c", 1)); // waits
+    // d arrives at exactly t = 2, the instant a releases: it must not overtake b and c.
+    k.schedule(2, () => spawn(k, user("d", 1)));
+    k.run();
+    expect(order).toEqual(["a", "b", "c", "d"]);
+  });
+
+  test("a released slot goes to the next waiter at the same simulated time", () => {
+    const k = new Kernel();
+    const pool = new Pool(k, 1);
+    const grantedAt: number[] = [];
+    for (let i = 0; i < 3; i++) {
+      spawn(
+        k,
+        (function* (): Process {
+          yield pool.acquire();
+          grantedAt.push(k.now);
+          yield hold(4);
+          pool.release();
+        })(),
+      );
+    }
+    k.run();
+    expect(grantedAt).toEqual([0, 4, 8]);
+  });
+});
+
+describe("pool at scale", () => {
+  test("2500 waiters are served in arrival order (the queue compaction path runs)", () => {
+    const k = new Kernel();
+    const pool = new Pool(k, 1);
+    const served: number[] = [];
+    for (let i = 0; i < 2500; i++) {
+      spawn(
+        k,
+        (function* (): Process {
+          yield pool.acquire();
+          served.push(i);
+          pool.release();
+        })(),
+      );
+    }
+    k.run();
+    expect(served).toEqual(Array.from({ length: 2500 }, (_, i) => i));
+    expect(pool.busy).toBe(0);
+    expect(pool.waiting).toBe(0);
+  });
+});
+
+describe("a slot that is never released is visible, not silent", () => {
+  test("after a drained run the pool shows busy and waiting (the lab runtime checks this)", () => {
+    const k = new Kernel();
+    const pool = new Pool(k, 1);
+    const leaky = node(0, function* () {
+      yield pool.acquire();
+      yield reply("ok"); // forgot pool.release()
+    });
+    const answered: number[] = [];
+    for (const id of [1, 2]) {
+      spawn(
+        k,
+        (function* (): Process {
+          yield call(leaky, req(id));
+          answered.push(id);
+        })(),
+      );
+    }
+    expect(k.run()).toBe("drained");
+    expect(answered).toEqual([1]);
+    expect([pool.busy, pool.waiting]).toEqual([1, 1]);
+  });
+});
+
+describe("tie rule: events at the same time run in the order they were scheduled", () => {
+  test("a callee's own scheduled work comes before the caller resumes, which is the reply event", () => {
+    const k = new Kernel();
+    const order: string[] = [];
+    const pool = new Pool(k, 1);
+    // The waiter w resumes (scheduled by release) before the caller's reply event (scheduled by reply).
+    spawn(
+      k,
+      (function* (): Process {
+        yield pool.acquire();
+        order.push("w acquired");
+        yield hold(0);
+        pool.release();
+      })(),
+    );
+    const callee = node(0, function* () {
+      yield pool.acquire(); // queues behind the first process
+      order.push("callee acquired");
+      pool.release();
+      yield reply("ok");
+    });
+    spawn(
+      k,
+      (function* (): Process {
+        yield call(callee, req(1));
+        order.push("caller resumed");
+      })(),
+    );
+    k.run();
+    expect(order).toEqual(["w acquired", "callee acquired", "caller resumed"]);
+  });
+});
+
 describe("station", () => {
   test("serve takes a server for one service time and gives it back", () => {
     const k = new Kernel();
@@ -207,6 +327,8 @@ describe("station", () => {
     expect(station.pool.busy).toBe(0);
   });
 });
+
+const GOLDEN_TRACE = "8fa67511";
 
 describe("event log", () => {
   const trace = (seedShift: number): string => {
@@ -235,6 +357,46 @@ describe("event log", () => {
   test("the same run gives the same hash, a different run a different one", () => {
     expect(trace(0)).toBe(trace(0));
     expect(trace(1)).not.toBe(trace(0));
+  });
+
+  test("each outcome of reply and handoff writes its own record type", () => {
+    const k = new Kernel();
+    const records: number[] = [];
+    const original = k.log.bind(k);
+    k.log = (type, nodeIndex, request) => {
+      records.push(type);
+      original(type, nodeIndex, request);
+    };
+    const outcomes: Outcome[] = ["ok", "error", "rejected"];
+    const replier = node(0, function* (r) {
+      yield reply(outcomes[r.id] as Outcome);
+    });
+    const handoffer = node(1, function* (r) {
+      yield handoff(outcomes[r.id] as Outcome);
+    });
+    for (const target of [replier, handoffer]) {
+      for (let id = 0; id < 3; id++) {
+        spawn(
+          k,
+          (function* (): Process {
+            yield call(target, req(id));
+          })(),
+        );
+      }
+    }
+    k.run();
+    expect(records.filter((t) => t !== LogType.arrive)).toEqual([
+      LogType.replyOk,
+      LogType.replyError,
+      LogType.replyRejected,
+      LogType.handoffOk,
+      LogType.handoffError,
+      LogType.handoffRejected,
+    ]);
+  });
+
+  test("golden hash: a fixed scenario keeps the same event log (change it only with a CHANGELOG line)", () => {
+    expect(trace(0)).toBe(GOLDEN_TRACE);
   });
 
   test("every arrival and answer is a record: 2 arrivals + 1 reply + 1 handoff per request", () => {

@@ -1,6 +1,6 @@
 import type { Kernel } from "../kernel/kernel.ts";
 import type { Behavior, Node } from "../process/commands.ts";
-import { stream } from "../rng/streams.ts";
+import { stream, type RandomStream } from "../rng/streams.ts";
 import { resolveParams } from "./check.ts";
 import type { Registry } from "./registry.ts";
 import { RegistryError } from "./problems.ts";
@@ -16,6 +16,8 @@ interface MutableNode {
 /**
  * The topology of one run: nodes created from registered components, and the edges between them.
  * An edge `a -> b` appends `b` to `a.downstream`; the order of edges is the order a node tries them.
+ * Duplicate edges and cycles are not rejected here (RULES C13 forbids only a self-loop); a cycle in which
+ * nodes call each other without any `hold` recurses until the stack overflows.
  */
 export class Network {
   readonly #kernel: Kernel;
@@ -31,6 +33,11 @@ export class Network {
 
   /** Create a node of a registered type. Throws `RegistryError` for an unknown type, id or bad params. */
   add(id: string, type: string, params: Readonly<Record<string, unknown>> = {}): Node {
+    if (typeof id !== "string" || id === "") {
+      throw new RegistryError("node", [
+        { rule: "C13", path: "id", message: "node id must be a non-empty string" },
+      ]);
+    }
     if (this.#nodes.has(id)) {
       throw new RegistryError(`node "${id}"`, [
         { rule: "C13", path: "id", message: "node id is already used" },
@@ -53,12 +60,20 @@ export class Network {
         throw new Error("behavior used before the component created it");
       },
     };
+    const streams = new Map<string, RandomStream>();
     node.behavior = entry.module.create({
       id,
       kernel: this.#kernel,
       params: resolved.values,
       downstream: node.downstream,
-      rng: (purpose) => stream(this.#seed, id, purpose),
+      rng: (purpose) => {
+        let existing = streams.get(purpose);
+        if (existing === undefined) {
+          existing = stream(this.#seed, id, purpose);
+          streams.set(purpose, existing);
+        }
+        return existing;
+      },
     });
     this.#nodes.set(id, node);
     return node;

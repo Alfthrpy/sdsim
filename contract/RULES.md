@@ -22,3 +22,21 @@ The rule ids follow the master plan (C01 to C13, S01 to S06). "Schema" means `la
 Not in 0.1.0: the solution shape of a `build` lab (the schema accepts edits for every mode; build mode is not in the beta), enumerations of metric ids and units for labs (S-010b generates them from the descriptors), and per-type parameter checking of node `params` (C04, S-010b).
 
 Limits chosen in 0.1.0 (widening one is a minor change, narrowing a major): `traffic.schedule[].rate` at most 500 (PLAN 9.4), `traffic.keys` at most 1,000,000, `traffic.skew` at most 3, `duration_min` at most 120, every time (`at_s`, `duration_s`, window ends, caption times) at most 3600 s.
+
+## Engine-local descriptor checks (D01 to D09)
+
+`packages/engine` checks a component descriptor when it is registered (`checkDescriptor`), because a component written in TypeScript never passes through the JSON Schema. These ids are not in the master plan; they restate what `descriptor.schema.json` says it leaves to the build (min and max, defaults, duplicates) and the schema's own structure. They are not lab-spec rules and a lab spec never reports them.
+
+| Id | Meaning |
+| --- | --- |
+| D01 | an id is not kebab-case (component) or snake_case (parameter, metric) |
+| D02 | `min` is above `max` |
+| D03 | a default is outside `[min, max]`, not an integer for an `integer` parameter, not one of an enum's values, or not a boolean |
+| D04 | duplicate parameter id |
+| D05 | duplicate metric id |
+| D06 | a component id is registered twice |
+| D07 | the honesty label is unknown, or `modeled` has no evidence ids of kind V1, V3, V4 or V10 |
+| D08 | `illustrative` has no assumption id (`A-x`), or a label carries what it must not (assumption on `modeled`, evidence or assumption on `not-modeled`) |
+| D09 | structure: not an object or list, missing or empty `metrics`, a non-finite number, `step` not above 0, enum values empty or repeated, unknown `kind`, `unit` or label key form |
+
+Two checks stay with the catalog build (S-010b): that an evidence id names a test that exists, and that every `label_key` is a key of `i18n/id.yaml` (L01).

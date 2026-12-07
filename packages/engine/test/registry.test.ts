@@ -1,4 +1,6 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, test } from "vitest";
+import { loadYaml } from "../../../contract/src/index.ts";
 import {
   checkDescriptor,
   Kernel,
@@ -99,13 +101,107 @@ describe("checkDescriptor", () => {
     expect(problems).toEqual([
       "D01 id",
       "D02 parameters[0]",
-      "D04 parameters[1].id",
       "D03 parameters[1].default",
+      "D04 parameters[1].id",
       "D03 parameters[2].default",
       "D01 parameters[3].id",
       "D03 parameters[3].default",
       "D05 metrics[1].id",
     ]);
+  });
+});
+
+describe("checkDescriptor: structure (D09), never a crash", () => {
+  const rules = (d: unknown): string[] =>
+    checkDescriptor(d as ComponentDescriptor).map((p) => `${p.rule} ${p.path}`);
+
+  test("malformed shapes are problems", () => {
+    expect(rules(null)).toEqual(["D09 "]);
+    expect(rules({ ...descriptor(), metrics: [] })).toEqual(["D09 metrics"]);
+    expect(rules({ ...descriptor(), parameters: undefined })).toEqual(["D09 parameters"]);
+    expect(rules({ ...descriptor(), honesty: undefined })).toEqual(["D09 honesty"]);
+    expect(rules({ ...descriptor(), kind: "policy" })).toEqual(["D09 kind"]);
+  });
+
+  test("numbers must be finite, step above 0, enum values unique, units and label keys well formed", () => {
+    const param = (over: object) => ({
+      ...descriptor(),
+      parameters: [
+        {
+          id: "x",
+          label_key: "param.x",
+          kind: "number",
+          unit: "ms",
+          min: 0,
+          max: 5,
+          default: 1,
+          ...over,
+        },
+      ],
+    });
+    expect(rules(param({ default: Number.NaN }))).toEqual(["D09 parameters[0].default"]);
+    expect(rules(param({ max: Infinity }))).toEqual(["D09 parameters[0].max"]);
+    expect(rules(param({ step: 0 }))).toEqual(["D09 parameters[0].step"]);
+    expect(rules(param({ unit: "parsecs" }))).toEqual(["D09 parameters[0].unit"]);
+    expect(rules(param({ label_key: "Param X" }))).toEqual(["D09 parameters[0].label_key"]);
+    expect(rules(param({ kind: "enum", values: ["a", "a"], default: "a" }))).toEqual([
+      "D09 parameters[0].values",
+    ]);
+    expect(rules(param({ kind: "enum", values: [], default: "a" }))).toEqual([
+      "D09 parameters[0].values",
+    ]);
+    expect(rules(param({ kind: "set" }))).toEqual(["D09 parameters[0].kind"]);
+  });
+
+  test("an id the schema accepts (digit first) is accepted here too", () => {
+    expect(rules({ ...descriptor(), id: "3pc" })).toEqual([]);
+  });
+
+  test("every descriptor fixture of the contract: valid ones pass, invalid ones never crash", () => {
+    const cases = loadYaml(
+      readFileSync(new URL("../../../contract/fixtures/descriptors.yaml", import.meta.url), "utf8"),
+    ) as Array<{ name: string; valid: boolean; descriptor: { kind?: string } }>;
+    let components = 0;
+    for (const c of cases) {
+      if (c.descriptor.kind !== "component") continue; // policies and scenarios come with their own tickets
+      components++;
+      const problems = checkDescriptor(c.descriptor as ComponentDescriptor);
+      if (c.valid) expect(problems, c.name).toEqual([]);
+    }
+    expect(components).toBeGreaterThanOrEqual(3);
+  });
+});
+
+describe("checkDescriptor: honesty block (D07, D08)", () => {
+  const rules = (honesty: unknown): string[] =>
+    checkDescriptor(descriptor({ honesty: honesty as ComponentDescriptor["honesty"] })).map(
+      (p) => `${p.rule} ${p.path}`,
+    );
+
+  test("accepts each label with what it needs", () => {
+    expect(
+      rules({ label: "modeled", evidence: ["V1.mm1.rho08", "V10.lb.detection-window"] }),
+    ).toEqual([]);
+    expect(rules({ label: "illustrative", assumption: "A-M4" })).toEqual([]);
+    expect(rules({ label: "not-modeled" })).toEqual([]);
+  });
+
+  test("modeled needs evidence ids of kind V1, V3, V4 or V10", () => {
+    expect(rules({ label: "modeled" })).toEqual(["D07 honesty.evidence"]);
+    expect(rules({ label: "modeled", evidence: [] })).toEqual(["D07 honesty.evidence"]);
+    expect(rules({ label: "modeled", evidence: ["V1.ok", "V2.little", "V6.golden"] })).toEqual([
+      "D07 honesty.evidence[1]",
+      "D07 honesty.evidence[2]",
+    ]);
+  });
+
+  test("illustrative needs an A-id; not-modeled carries neither", () => {
+    expect(rules({ label: "illustrative" })).toEqual(["D08 honesty.assumption"]);
+    expect(rules({ label: "illustrative", assumption: "pool curve" })).toEqual([
+      "D08 honesty.assumption",
+    ]);
+    expect(rules({ label: "not-modeled", assumption: "A-M1" })).toEqual(["D08 honesty"]);
+    expect(rules({ label: "verified" })).toEqual(["D07 honesty.label"]);
   });
 });
 
@@ -124,7 +220,7 @@ describe("resolveParams", () => {
       extra: 1,
     });
     expect(r.problems.map((p) => `${p.rule} ${p.path}`)).toEqual([
-      "C03 params.extra",
+      "C13 params.extra",
       "C04 params.servers",
       "C04 params.mu",
       "C04 params.mode",
@@ -139,7 +235,7 @@ describe("resolveParams", () => {
 
   test("inherited object keys are not parameters", () => {
     expect(resolveParams(descriptor(), { toString: 1 }).problems.map((p) => p.rule)).toEqual([
-      "C03",
+      "C13",
     ]);
   });
 });
@@ -262,5 +358,25 @@ describe("Network", () => {
     expect(first.get("a")).not.toEqual(first.get("b"));
     make(2);
     expect(draws.get("a")).not.toEqual(first.get("a"));
+  });
+
+  test("rng(purpose) is one continuing stream per purpose, independent between purposes", () => {
+    const registry = new Registry();
+    let env: Parameters<ComponentModule["create"]>[0] | undefined;
+    registry.register({
+      descriptor: descriptor(),
+      create: (e) => {
+        env = e;
+        return function* () {
+          yield reply("ok");
+        };
+      },
+    });
+    new Network(new Kernel(), registry, 3).add("a", "service");
+    const p = env?.rng("p");
+    expect(env?.rng("p")).toBe(p);
+    const first = p?.uniform();
+    expect(p?.uniform()).not.toBe(first);
+    expect(env?.rng("q").uniform()).not.toBe(first);
   });
 });

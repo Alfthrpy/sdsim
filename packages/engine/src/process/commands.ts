@@ -1,5 +1,3 @@
-import type { Pool } from "./pool.ts";
-
 /** How a node answered: success, a failure on its side, or a refusal to take the work. */
 export type Outcome = "ok" | "error" | "rejected";
 
@@ -28,7 +26,7 @@ export interface Node {
  */
 export type Command =
   | { readonly kind: "hold"; readonly delay: number }
-  | { readonly kind: "acquire"; readonly pool: Pool }
+  | { readonly kind: "acquire"; readonly grant: (resume: () => void) => boolean }
   | { readonly kind: "call"; readonly node: Node; readonly request: Request }
   | { readonly kind: "reply"; readonly outcome: Outcome }
   | { readonly kind: "handoff"; readonly outcome: Outcome };
