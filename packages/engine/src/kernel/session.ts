@@ -6,6 +6,8 @@ export const DEFAULT_EVENT_BUDGET = 5_000_000;
 /** Events per slice. A slice is the unit between two chances for the host to deliver `cancel`. */
 export const DEFAULT_SLICE_EVENTS = 50_000;
 
+const RUN_MODES: readonly RunMode[] = ["play", "skip", "grade"];
+
 export interface SessionOptions {
   readonly eventBudget?: number;
   readonly sliceEvents?: number;
@@ -68,8 +70,21 @@ export class RunSession<Spec, Edit, Snapshot, Result> {
   }
 
   handle(message: ToEngine<Spec, Edit>): void {
+    // Messages cross a Worker boundary, so their shape is checked here and never trusted (PLAN 9.5).
+    const loose = message as unknown as Record<string, unknown> | null;
+    if (typeof loose !== "object" || loose === null || typeof loose["type"] !== "string") {
+      return this.#state("a message must be an object with a string type");
+    }
+    if (loose["type"] === "edit" && !Array.isArray(loose["changes"])) {
+      return this.#state("edit needs a list of changes");
+    }
+    if (loose["type"] === "run" && !RUN_MODES.includes(loose["mode"] as RunMode)) {
+      return this.#state("run needs a mode: play, skip or grade");
+    }
     switch (message.type) {
       case "init":
+        // Starting over abandons a run in progress; its request is answered with `cancelled`.
+        if (this.#active !== undefined) this.#post({ type: "cancelled" });
         this.#active = undefined;
         this.#spec = message.spec;
         this.#hasSpec = true;
@@ -109,7 +124,8 @@ export class RunSession<Spec, Edit, Snapshot, Result> {
     const { mode, model } = active;
     const { kernel } = model;
     try {
-      const left = this.#eventBudget - kernel.eventsProcessed;
+      // A kernel that already ran past the budget (a factory that pre-ran it) has nothing left.
+      const left = Math.max(0, this.#eventBudget - kernel.eventsProcessed);
       const status = kernel.run({
         untilTime: model.endTime,
         maxEvents: Math.min(this.#sliceEvents, left),
@@ -169,21 +185,21 @@ export class RunSession<Spec, Edit, Snapshot, Result> {
   }
 
   /**
-   * Build the model for `edits`. A model the factory rejects posts `error` and, when `keepOnReject`, leaves
-   * the previous edits and model alone. Returns whether a model is now in place.
+   * Build the model for `edits`. A model the factory rejects (or fails to build) posts `error` and, when
+   * `keepOnReject`, leaves the previous edits and model alone. Returns whether a model is now in place.
    */
   #build(edits: readonly Edit[], keepOnReject: boolean, announce: boolean): boolean {
     let built: ReturnType<ModelFactory<Spec, Edit, Snapshot, Result>>;
     try {
       built = this.#factory(this.#spec as Spec, this.#seed, edits);
     } catch (error) {
-      this.#model = undefined;
+      if (!keepOnReject) this.#model = undefined;
       this.#post({
         type: "error",
         kind: "failed",
         message: error instanceof Error ? error.message : String(error),
       });
-      return false;
+      return keepOnReject && this.#model !== undefined;
     }
     if ("problems" in built) {
       if (!keepOnReject) this.#model = undefined;

@@ -53,7 +53,8 @@ function kernelOnly(): void {
 }
 kernelOnly();
 
-// The same loop through RunSession (50 000-event slices, progress message per slice): what run control costs.
+// The same loop through RunSession (50 000-event slices): shows that slicing and progress messages cost
+// nothing measurable. The two loops differ in closure shape, so only "no slower" can be read from the numbers.
 function sessionOverhead(): void {
   const total = 5_000_000;
   const rates: number[] = [];

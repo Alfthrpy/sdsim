@@ -1,6 +1,8 @@
 import { describe, expect, test } from "vitest";
 import {
   call,
+  DEFAULT_EVENT_BUDGET,
+  DEFAULT_SLICE_EVENTS,
   hold,
   Kernel,
   Pool,
@@ -216,7 +218,37 @@ describe("event budget", () => {
     expect(resultOf(less.out)).toMatchObject({ status: "budget_exceeded", events: total - 1 });
   });
 
-  test("the default budget is 5 million events and options are checked", () => {
+  test("a slice that ends exactly at the budget is still done; one event short is budget_exceeded", () => {
+    const exact = make({ eventBudget: total, sliceEvents: total }); // the budget is the slice
+    exact.session.handle({ type: "init", spec, seed: 1 });
+    exact.session.runToEnd("skip");
+    expect(resultOf(exact.out)).toMatchObject({ status: "done", events: total });
+    const short = make({ eventBudget: total - 1, sliceEvents: 97 });
+    short.session.handle({ type: "init", spec, seed: 1 });
+    short.session.runToEnd("skip");
+    expect(resultOf(short.out)).toMatchObject({ status: "budget_exceeded", events: total - 1 });
+  });
+
+  test("a kernel that already ran past the budget is budget_exceeded, not a crash", () => {
+    const preRun: ModelFactory<Spec, Edit, Snap, Res> = (s, seed, edits) => {
+      const model = factory(s, seed, edits) as RunModel<Snap, Res>;
+      for (let i = 0; i < 20; i++) model.kernel.schedule(0, () => {});
+      model.kernel.run({ maxEvents: 15 });
+      return model;
+    };
+    const out: FromEngine<Snap, Res>[] = [];
+    const session = new RunSession(preRun, (m) => out.push(m), { eventBudget: 10 });
+    session.handle({ type: "init", spec, seed: 1 });
+    session.runToEnd("skip");
+    expect(resultOf(out).status).toBe("budget_exceeded");
+  });
+
+  test("the defaults are 5 million events and 50 000 per slice", () => {
+    expect(DEFAULT_EVENT_BUDGET).toBe(5_000_000);
+    expect(DEFAULT_SLICE_EVENTS).toBe(50_000);
+  });
+
+  test("options are checked", () => {
     expect(() => new RunSession(factory, () => {}, { eventBudget: 0 })).toThrow(RangeError);
     expect(() => new RunSession(factory, () => {}, { sliceEvents: 1.5 })).toThrow(RangeError);
   });
@@ -296,6 +328,71 @@ describe("cancel and state errors", () => {
     session.handle({ type: "bogus" } as never);
     expect(out.at(-1)).toMatchObject({ type: "error", kind: "state" });
     expect(session.running).toBe(true); // the run in progress was not disturbed
+  });
+});
+
+describe("malformed and misplaced messages", () => {
+  test("a message that is not a message, an edit without a list, a run without a mode", () => {
+    const { out, session } = make();
+    session.handle(null as never);
+    session.handle("run" as never);
+    session.handle({ type: 3 } as never);
+    session.handle({ type: "init", spec, seed: 1 });
+    session.handle({ type: "edit" } as never);
+    session.handle({ type: "run", mode: "bogus" } as never);
+    session.handle({ type: "run" } as never);
+    expect(out.map((m) => m.type)).toEqual([
+      "error",
+      "error",
+      "error",
+      "ready",
+      "error",
+      "error",
+      "error",
+    ]);
+    expect(
+      out.filter((m) => m.type === "error").every((m) => (m as { kind: string }).kind === "state"),
+    ).toBe(true);
+    expect(session.running).toBe(false);
+  });
+
+  test("init during a run answers the abandoned run with cancelled, then starts over", () => {
+    const { out, session } = make({ sliceEvents: 200 });
+    session.handle({ type: "init", spec, seed: 1 });
+    session.handle({ type: "run", mode: "skip" });
+    session.step();
+    session.handle({ type: "init", spec, seed: 2 });
+    expect(out.slice(-2).map((m) => m.type)).toEqual(["cancelled", "ready"]);
+    expect(session.running).toBe(false);
+  });
+
+  test("cancel with nothing running is answered with cancelled; cancel during play stops the snapshots", () => {
+    const { out, session } = make({ sliceEvents: 200 });
+    session.handle({ type: "cancel" });
+    expect(out).toEqual([{ type: "cancelled" }]);
+    session.handle({ type: "init", spec, seed: 1 });
+    session.handle({ type: "run", mode: "play" });
+    session.step();
+    session.step();
+    const snapshots = out.filter((m) => m.type === "snapshot").length;
+    session.handle({ type: "cancel" });
+    expect(session.step()).toBe(false);
+    expect(out.filter((m) => m.type === "snapshot")).toHaveLength(snapshots);
+  });
+
+  test("a factory that throws during an edit keeps the previous model", () => {
+    let calls = 0;
+    const flaky: ModelFactory<Spec, Edit, Snap, Res> = (s, seed, edits) => {
+      if (++calls === 2) throw new Error("factory hiccup");
+      return factory(s, seed, edits);
+    };
+    const out: FromEngine<Snap, Res>[] = [];
+    const session = new RunSession(flaky, (m) => out.push(m));
+    session.handle({ type: "init", spec, seed: 1 });
+    session.handle({ type: "edit", changes: [{ mu: 2 }] });
+    expect(out.at(-1)).toEqual({ type: "error", kind: "failed", message: "factory hiccup" });
+    session.runToEnd("skip");
+    expect(resultOf(out).status).toBe("done");
   });
 });
 
