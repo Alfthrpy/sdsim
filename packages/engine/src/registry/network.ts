@@ -1,0 +1,92 @@
+import type { Kernel } from "../kernel/kernel.ts";
+import type { Behavior, Node } from "../process/commands.ts";
+import { stream } from "../rng/streams.ts";
+import { resolveParams } from "./check.ts";
+import type { Registry } from "./registry.ts";
+import { RegistryError } from "./problems.ts";
+
+interface MutableNode {
+  readonly id: string;
+  readonly index: number;
+  readonly type: string;
+  readonly downstream: Node[];
+  behavior: Behavior;
+}
+
+/**
+ * The topology of one run: nodes created from registered components, and the edges between them.
+ * An edge `a -> b` appends `b` to `a.downstream`; the order of edges is the order a node tries them.
+ */
+export class Network {
+  readonly #kernel: Kernel;
+  readonly #registry: Registry;
+  readonly #seed: number;
+  readonly #nodes = new Map<string, MutableNode>();
+
+  constructor(kernel: Kernel, registry: Registry, seed: number) {
+    this.#kernel = kernel;
+    this.#registry = registry;
+    this.#seed = seed;
+  }
+
+  /** Create a node of a registered type. Throws `RegistryError` for an unknown type, id or bad params. */
+  add(id: string, type: string, params: Readonly<Record<string, unknown>> = {}): Node {
+    if (this.#nodes.has(id)) {
+      throw new RegistryError(`node "${id}"`, [
+        { rule: "C13", path: "id", message: "node id is already used" },
+      ]);
+    }
+    const entry = this.#registry.get(type);
+    if (entry === undefined) {
+      throw new RegistryError(`node "${id}"`, [
+        { rule: "C03", path: "type", message: `no component "${type}" is registered` },
+      ]);
+    }
+    const resolved = resolveParams(entry.module.descriptor, params);
+    if (!("values" in resolved)) throw new RegistryError(`node "${id}"`, resolved.problems);
+    const node: MutableNode = {
+      id,
+      index: this.#nodes.size,
+      type,
+      downstream: [],
+      behavior: () => {
+        throw new Error("behavior used before the component created it");
+      },
+    };
+    node.behavior = entry.module.create({
+      id,
+      kernel: this.#kernel,
+      params: resolved.values,
+      downstream: node.downstream,
+      rng: (purpose) => stream(this.#seed, id, purpose),
+    });
+    this.#nodes.set(id, node);
+    return node;
+  }
+
+  /** Add the edge `from -> to`. Throws `RegistryError` if either node is missing or `from` equals `to`. */
+  connect(from: string, to: string): void {
+    const source = this.#nodes.get(from);
+    const target = this.#nodes.get(to);
+    const problems = [];
+    if (source === undefined)
+      problems.push({ rule: "C13", path: "from", message: `no node "${from}"` });
+    if (target === undefined)
+      problems.push({ rule: "C13", path: "to", message: `no node "${to}"` });
+    if (from === to)
+      problems.push({ rule: "C13", path: "to", message: "an edge from a node to itself" });
+    if (problems.length > 0 || source === undefined || target === undefined) {
+      throw new RegistryError(`edge ${from} -> ${to}`, problems);
+    }
+    source.downstream.push(target);
+  }
+
+  node(id: string): Node | undefined {
+    return this.#nodes.get(id);
+  }
+
+  /** Nodes in creation order. */
+  get nodes(): readonly Node[] {
+    return [...this.#nodes.values()];
+  }
+}

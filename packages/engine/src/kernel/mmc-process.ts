@@ -1,5 +1,7 @@
 import { Kernel } from "./kernel.ts";
-import { hold, Resource, spawn, type Process } from "./process.ts";
+import { hold, type Process } from "../process/commands.ts";
+import { Pool } from "../process/pool.ts";
+import { spawn } from "../process/runtime.ts";
 import { serviceSampler } from "./service.ts";
 import { stream } from "../rng/streams.ts";
 import { checkMMcConfig, type MMcConfig, type MMcResult, type RunSummary } from "./mmc.ts";
@@ -18,7 +20,7 @@ export function runMMcProcesses(config: MMcConfig): MMcResult {
     mu,
     stream(seed, "station", "service"),
   );
-  const pool = new Resource(kernel, servers);
+  const pool = new Pool(kernel, servers);
   const sojourns = new Float64Array(customers);
   let departed = 0;
   let delayed = 0;
@@ -46,7 +48,7 @@ export function runMMcProcesses(config: MMcConfig): MMcResult {
     kernel.log(ARRIVE, 0, id);
     changeInSystem(1);
     if (pool.busy >= pool.capacity) delayed++; // same rule as the callback style: no free server on arrival
-    yield pool.request();
+    yield pool.acquire();
     changeBusy(1);
     totalWait += kernel.now - arrivedAt;
     yield hold(sample());
@@ -90,7 +92,7 @@ export function runTandemProcesses(config: Omit<MMcConfig, "servers">): RunSumma
   const samplers = [0, 1, 2].map((i) =>
     serviceSampler(config.service ?? "exponential", mu, stream(seed, `tandem-${i}`, "service")),
   );
-  const stations = [0, 1, 2].map(() => new Resource(kernel, 1));
+  const stations = [0, 1, 2].map(() => new Pool(kernel, 1));
   const sojourns = new Float64Array(customers);
   let departed = 0;
   let inSystem = 0;
@@ -108,8 +110,8 @@ export function runTandemProcesses(config: Omit<MMcConfig, "servers">): RunSumma
     kernel.log(ARRIVE, 0, id);
     changeInSystem(1);
     for (let i = 0; i < 3; i++) {
-      const station = stations[i] as Resource;
-      yield station.request();
+      const station = stations[i] as Pool;
+      yield station.acquire();
       yield hold((samplers[i] as () => number)());
       station.release();
     }
