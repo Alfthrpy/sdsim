@@ -44,6 +44,17 @@ Rules a component author needs:
 | `Station` | A `Pool` plus one sampled service time: `yield* station.serve()`; checked against M/M/4 | G1 (db), G3 (worker pool) |
 | `serviceSampler(kind, mu, rng)`, `ServiceKind` | Service-time distributions with mean `1 / mu` (exponential, deterministic, Erlang-4, hyperexponential) | G1, G2, G3 |
 
+### Run control and the Worker protocol (PLAN 3.1, 9.4, 9.5)
+
+`RunSession` is the state machine behind `init(spec, seed)` -> `edit(changes)` -> `run(mode)` -> `result`. It owns no thread and no clock: the host (the Worker entry, a test, the CLI) delivers messages with `handle` and drives a started run with `step`, one slice of events at a time, so it can deliver `cancel` between slices and pace `play` itself. The model of a run (built from the spec, the seed and every edit by the lab runtime) is behind `ModelFactory`; the engine treats spec and edits as opaque. Replay identity is (spec, seed, edit list): an edit rebuilds the model from time 0, and running again gives the same event-log hash. Every message is answered with `ready`, `result`, `cancelled` or `error` and `handle` never throws: a malformed or misplaced message is `error` with kind `state`, a spec problem is a list (kind `spec`), an engine or component failure, including work left stuck after a drained run, is kind `failed` (there is no `failed` result). `init` during a run answers the abandoned run with `cancelled`; `edit` during a run is a state error. Messages are plain data and survive `structuredClone`.
+
+| Export | What | Used by |
+| --- | --- | --- |
+| `RunSession` | `handle(message)`, `step()`, `runToEnd(mode)`, `running`; stops a run that needs more than the event budget with `budget_exceeded` and no result; reports slots left held when a run drains | the lab runtime, the Worker entry, the CLI; all gates |
+| `SessionOptions`, `DEFAULT_EVENT_BUDGET`, `DEFAULT_SLICE_EVENTS` | Event budget per run (5 million, PLAN 9.4) and events per slice | the lab runtime |
+| `ToEngine`, `FromEngine`, `RunMode` | The messages in and out; modes `play` (a snapshot after every slice), `skip` and `grade` (progress and result only). Pacing and throttling of snapshots (PLAN: about 10 Hz, at most 200 tokens) belong to the host; the MVP Play replays the S-021 recording (`docs/design/lab-flow.md` section 2), so `play` here is the later live mode. In a result, `t` is the end time when a time limit ended the run and the last event time when it drained | the Worker entry, the UI (by messages) |
+| `RunModel`, `ModelFactory` | What the lab runtime supplies: kernel, end time, `snapshot()`, `result()`, `leaks()` (called only when the run drained before its end time; the model must list every `Pool` it created that still has `busy` or `waiting` above 0) | the lab runtime |
+
 ### Registry (ADR 0003 #1)
 
 | Export | What | Used by |

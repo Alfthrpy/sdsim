@@ -40,4 +40,11 @@ export { Network } from "./registry/network.ts";
 export { RegistryError, type Problem } from "./registry/problems.ts";
 export { Registry, type RegistryEntry, type Trust } from "./registry/registry.ts";
 export { SimInvariantError } from "./kernel/errors.ts";
+export type { FromEngine, ModelFactory, RunMode, RunModel, ToEngine } from "./kernel/protocol.ts";
+export {
+  DEFAULT_EVENT_BUDGET,
+  DEFAULT_SLICE_EVENTS,
+  RunSession,
+  type SessionOptions,
+} from "./kernel/session.ts";
 export { EventHeap } from "./kernel/heap.ts";
