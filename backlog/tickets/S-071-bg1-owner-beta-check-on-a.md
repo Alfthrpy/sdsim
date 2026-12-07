@@ -18,10 +18,11 @@ Part of the MVP path (BG1 + BG2, "early access"). Source row: `docs/PLAN.md` sec
 
 ## Tasks
 
-Owner uses the caching lab and the quiz on the phone; findings in Notes. BG1 exit gate is in PLAN 7.2.
+Owner uses the caching lab and the quiz on the phone; findings in Notes. BG1 exit gate is in PLAN 7.2. Also record grading time of the caching lab on the phone (budget 5 s, PLAN 9.4); SG0 was held without the phone trial (ADR 0005).
 
 ## Done criteria
 
+- [ ] Grading time on the phone is recorded in Notes (5 s budget)
 - [ ] The PLAN row's outputs exist and behave as described above
 - [ ] Definition of done in `docs/PLAN.md` section 9.7 is met
 - [ ] `python scripts/validate.py` passes
