@@ -5,9 +5,9 @@ milestone: S0
 type: decision
 owner: human
 review: none
-status: todo
+status: done
 priority: high
-depends_on: [S-003, S-003b, S-005, S-006, S-008]
+depends_on: [S-003, S-003b, S-005, S-006]
 estimate: 1
 outputs:
   - docs/decisions/
@@ -23,10 +23,14 @@ Owner decision from a one-page agent summary: go/no-go (A1-A3 pass, A5 or fallba
 
 ## Done criteria
 
-- [ ] The PLAN row's outputs exist and behave as described above
-- [ ] Definition of done in `docs/PLAN.md` section 9.7 is met
-- [ ] `python scripts/validate.py` passes
+- [x] The PLAN row's outputs exist and behave as described above
+- [x] Definition of done in `docs/PLAN.md` section 9.7 is met
+- [x] `python scripts/validate.py` passes
 
 ## Notes
 
-(Filled in during the work.)
+- The owner handed this `owner: human` ticket to the agent on 2026-12-07 and asked it to decide from its recommendation; the decision is recorded in `docs/decisions/0005-sg0-go-build-svg.md` (GO, build, SVG, the 15-lab list).
+- **S-008 was waived as a dependency.** The owner did not run the phone trial before SG0, so `depends_on` no longer lists S-008. S-008 stays `todo`; the phone is measured at BG1 (S-071) and on the deployed site. The ADR says what happens if grading is too slow on the phone.
+- A4 (5 M events/s) is missed by the M/M/c models; GO does not need it (MP 9). A5 on the phone and the 4x throttle case are not measured.
+- OD-4 is decided here, so S-011 (`review: human`, waiting on OD-4) is set to `done`.
+- Next ready agent tickets: S-015 and S-020.
