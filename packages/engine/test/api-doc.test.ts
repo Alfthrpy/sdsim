@@ -23,7 +23,7 @@ test("docs/api.md has a table row for every export of the engine entry point, an
   // A row documents the names in its first cell: | `A`, `B(x)` | what | used by |
   const documented = new Set<string>();
   for (const row of doc.matchAll(/^\|([^|\n]+)\|/gm)) {
-    for (const match of (row[1] as string).matchAll(/`([A-Za-z][A-Za-z0-9]*)/g)) {
+    for (const match of (row[1] as string).matchAll(/`([A-Za-z][A-Za-z0-9_]*)/g)) {
       documented.add(match[1] as string);
     }
   }
