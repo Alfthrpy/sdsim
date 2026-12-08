@@ -1,7 +1,17 @@
 import { describe, expect, test, vi } from "vitest";
-import { Kernel, Network, Registry } from "@sdsim/engine";
+import {
+  call,
+  Kernel,
+  Network,
+  Registry,
+  spawn,
+  stream,
+  type ComponentModule,
+  type Process,
+} from "@sdsim/engine";
 import { client, db } from "../src/index.ts";
-import { erlangC, relErr } from "./harness.ts";
+import { erlangC, missNode, relErr } from "./harness.ts";
+import { serverBehavior } from "../src/server.ts";
 
 vi.setConfig({ testTimeout: 60_000 });
 
@@ -60,11 +70,13 @@ describe("V1.db.pool", () => {
     expect(relErr(nodeMean(runs), want)).toBeLessThan(0.03);
   });
 
-  test("more connections never make it slower: the same load, pool 2, 4 and 16", () => {
+  test("more connections do not slow the same load down: pool 2, 4 and 16 over five seeds", () => {
     const mean = (pool: number): number =>
-      nodeMean([
-        run({ seed: 1, until: 3000, rate: 1.5, readShare: 1, db: { pool, read_ms: 1000 } }),
-      ]);
+      nodeMean(
+        [1, 2, 3, 4, 5].map((seed) =>
+          run({ seed, until: 3000, rate: 1.5, readShare: 1, db: { pool, read_ms: 1000 } }),
+        ),
+      );
     expect(mean(4)).toBeLessThan(mean(2));
     expect(mean(16)).toBeLessThanOrEqual(mean(4) * 1.001);
   });
@@ -109,24 +121,37 @@ describe("V1.db.mixed-service", () => {
 });
 
 describe("V1.db.commit-point", () => {
-  test("a write commits when its service ends, even if the client gave up long before", () => {
-    // 30% writes of 2 s each, a 100 ms client timeout: every client gives up, yet every write commits
-    const { network } = run({
-      seed: 1,
-      until: 600,
-      rate: 5,
-      readShare: 0.7,
-      db: { pool: 64, read_ms: 50, write_ms: 2000 },
-      timeoutMs: 100,
+  test("every write commits exactly once even though most clients gave up long before", () => {
+    // 5 rps for 300 s, then none until 3000 s so everything drains; 30% writes of 2 s mean, a 100 ms timeout
+    const seed = 1;
+    const registry = new Registry();
+    registry.register(client);
+    registry.register(db);
+    const kernel = new Kernel();
+    const network = new Network(kernel, registry, seed, {
+      traffic: {
+        schedule: [
+          { at_s: 0, rate: 5 },
+          { at_s: 300, rate: 0 },
+        ],
+        read_share: 0.7,
+      },
     });
+    network.add("users", "client", { timeout_ms: 100 });
+    network.add("db", "db", { pool: 64, read_ms: 50, write_ms: 2000 });
+    network.connect("users", "db");
+    kernel.run({ untilTime: 3000 });
     const l = network.recorder.logical;
-    const commits = network.recorder.counter("db", "commits");
-    expect(l.goodput.total).toBeLessThan(l.offered.total * 0.8); // most writes timed out
-    const arrivals = network.recorder.node("db").arrivals.total;
-    expect(arrivals).toBe(l.offered.total);
-    // the run drained its tail: commits equal the writes that reached the db, minus those still in service at 600 s
-    expect(commits.total).toBeGreaterThan(0.25 * arrivals - 250);
-    expect(commits.total).toBeLessThan(0.35 * arrivals + 50);
+    // the client draws one number from its own "mix" stream per request: rebuild the count of writes
+    const mix = stream(seed, "users", "mix");
+    let writes = 0;
+    for (let i = 0; i < l.offered.total; i++) if (mix.uniform() >= 0.7) writes++;
+    expect(writes).toBeGreaterThan(300);
+    expect(network.recorder.counter("db", "commits").total).toBe(writes);
+    expect(network.recorder.node("db").completed.total).toBe(l.offered.total);
+    // about 95% of the writes (mean 2 s, timeout 0.1 s) end as a failure at the client, and reads mostly succeed
+    expect(l.failed.total).toBeGreaterThan(0.9 * writes);
+    expect(l.goodput.total).toBeGreaterThan(0.5 * (l.offered.total - writes));
   });
 
   test("reads commit nothing", () => {
@@ -134,17 +159,58 @@ describe("V1.db.commit-point", () => {
     expect(network.recorder.counter("db", "commits").total).toBe(0);
   });
 
-  test("a commit is counted once per write and at the time its service ended", () => {
-    const { network } = run({
-      seed: 3,
-      until: 200,
-      rate: 2,
-      readShare: 0,
-      db: { pool: 100, write_ms: 1000 },
-    });
-    const commits = network.recorder.counter("db", "commits");
-    const done = network.recorder.node("db").completed;
-    // every completed attempt at the db is a committed write, in the same bucket
-    for (let t = 0; t < 200; t += 20) expect(commits.sum(t, t + 20)).toBe(done.sum(t, t + 20));
+  test("the commit happens while the connection is still held and before the caller hears back", () => {
+    // one connection, two writes arriving together: at the first commit the second still waits
+    const seen: Array<{ busy: number; waiting: number; callerResumed: number }> = [];
+    let resumed = 0;
+    let pool: { busy: number; waiting: number } | undefined;
+    const spy: ComponentModule = {
+      descriptor: { ...missNode.descriptor, id: "spy" },
+      create: (env) =>
+        serverBehavior(
+          {
+            ...env,
+            pool: (name, capacity, order) => {
+              const made = env.pool(name, capacity, order);
+              pool = made;
+              return made;
+            },
+          },
+          {
+            slots: 1,
+            serviceMs: 100,
+            writeServiceMs: 100,
+            serviceCv: 1,
+            queueLimit: 10,
+            discipline: "fifo",
+            onServed: () => {
+              seen.push({
+                busy: pool?.busy ?? -1,
+                waiting: pool?.waiting ?? -1,
+                callerResumed: resumed,
+              });
+            },
+          },
+        ),
+    };
+    const registry = new Registry();
+    registry.register(spy);
+    const kernel = new Kernel();
+    const network = new Network(kernel, registry, 1);
+    const node = network.add("spy", "spy");
+    for (const id of [1, 2]) {
+      spawn(
+        kernel,
+        (function* (): Process {
+          yield call(node, { id, key: 0, write: true });
+          resumed++;
+        })(),
+      );
+    }
+    kernel.run();
+    expect(seen).toEqual([
+      { busy: 1, waiting: 1, callerResumed: 0 },
+      { busy: 1, waiting: 0, callerResumed: 1 },
+    ]);
   });
 });
