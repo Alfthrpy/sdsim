@@ -38,6 +38,8 @@ export type {
 } from "./registry/descriptor.ts";
 export { checkDescriptor, resolveParams } from "./registry/check.ts";
 export { Network } from "./registry/network.ts";
+export type { ResolvedTraffic, Traffic } from "./registry/traffic.ts";
+export { zipfSampler } from "./rng/zipf.ts";
 export { RegistryError, type Problem } from "./registry/problems.ts";
 export { Registry, type RegistryEntry, type Trust } from "./registry/registry.ts";
 export { SimInvariantError } from "./kernel/errors.ts";
