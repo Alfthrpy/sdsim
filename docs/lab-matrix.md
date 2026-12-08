@@ -63,7 +63,7 @@ From `docs/PLAN.md` section 8 and master plan R3. "No named check yet" means the
 | --- | --- | --- |
 | Station, saturation knee, `in_flight` (`single-machine-limits`, `latency-throughput`, `littles-law`, `capacity-headroom`) | V1 oracles, S-022; the kernel oracles exist (S-003) | station only; no component yet |
 | Pool contention (`connection-pooling`) | none: A-M4 is illustrative, S-025b not in early access | `illustrative` |
-| Cache hit ratio, cold start (`caching-basics`) | V4(d), S-024 | planned |
+| Cache hit ratio, cold start (`caching-basics`) | V4(d), S-024 | analytic oracles done (LRU, Che, TTL cycle, cold start: `docs/model/cache.md`); **V4(d) itself (HotOS '21 section 2.2, the lost cache that stays empty) is not met**: S-109, needs S-030a and a decision in S-023b on timeouts and fills |
 | Load balancer policies, detection window (`load-balancer-reverse-proxy`) | V10 detection window, S-026 | planned |
 | Commit-then-timeout duplicates (`idempotency`) | V4(c), S-023b | planned; idempotency-key dedupe: no named check yet |
 | Replica lag and stale reads (`replication`) | V10 lag, S-025c | planned |

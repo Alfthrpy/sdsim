@@ -1,5 +1,19 @@
 import { describe, expect, test } from "vitest";
-import { hold, Pool, reply, type ComponentModule } from "@sdsim/engine";
+import {
+  call,
+  hold,
+  Kernel,
+  Network,
+  Pool,
+  Registry,
+  reply,
+  spawn,
+  type ComponentModule,
+  type Outcome,
+  type Process,
+  type Request,
+} from "@sdsim/engine";
+import { apiServer } from "../src/index.ts";
 import { answers, measure, missNode, relErr } from "./harness.ts";
 
 // Behavior the model doc states that is not a queueing oracle.
@@ -128,5 +142,64 @@ describe("determinism of the components", () => {
       seeds: [1],
     });
     expect(m.hashes).toEqual(["cba0506a"]);
+  });
+});
+
+describe("the api-server offers a value back to the nodes that said miss (fill-back)", () => {
+  interface Seen {
+    id: number;
+    key: number;
+    fill: boolean | undefined;
+  }
+  const offered: Seen[] = [];
+  const first: ComponentModule = {
+    descriptor: { ...answers("first", "miss").descriptor, id: "first" },
+    create: () =>
+      function* (request) {
+        offered.push({ id: request.id, key: request.key, fill: request.fill });
+        yield reply("miss");
+      },
+  };
+
+  /** One request into an api-server whose edges are `first` (always miss) and, if given, a source. */
+  const asked = (request: Request, source: Outcome | undefined): Outcome | undefined => {
+    offered.length = 0;
+    const registry = new Registry();
+    for (const m of [apiServer, first, answers("source", source ?? "ok")]) registry.register(m);
+    const kernel = new Kernel();
+    const network = new Network(kernel, registry, 1);
+    const app = network.add("app", "api-server", { service_ms: 1 });
+    network.add("first", "first");
+    network.connect("app", "first");
+    if (source !== undefined) {
+      network.add("source", "source");
+      network.connect("app", "source");
+    }
+    let outcome: Outcome | undefined;
+    spawn(
+      kernel,
+      (function* (): Process {
+        outcome = yield call(app, request);
+      })(),
+    );
+    kernel.run();
+    return outcome;
+  };
+
+  test("a read answered by a later edge is offered to the earlier miss", () => {
+    expect(asked({ id: 7, key: 3 }, "ok")).toBe("ok");
+    expect(offered).toEqual([
+      { id: 7, key: 3, fill: undefined },
+      { id: 7, key: 3, fill: true },
+    ]);
+  });
+
+  test("not for a write, a failed read, or when nothing answered", () => {
+    asked({ id: 1, key: 3, write: true }, "ok");
+    expect(offered).toHaveLength(1);
+    asked({ id: 2, key: 3 }, "error");
+    expect(offered).toHaveLength(1);
+    asked({ id: 3, key: 3 }, undefined);
+    expect(offered).toHaveLength(1);
   });
 });

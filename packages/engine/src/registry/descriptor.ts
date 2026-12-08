@@ -2,6 +2,7 @@ import type { Behavior, Node } from "../process/commands.ts";
 import type { RandomStream } from "../rng/streams.ts";
 import type { Kernel } from "../kernel/kernel.ts";
 import type { Recorder } from "../metrics/recorder.ts";
+import type { Gate } from "../process/gate.ts";
 import type { Pool, PoolOrder } from "../process/pool.ts";
 import type { ResolvedTraffic } from "./traffic.ts";
 
@@ -83,6 +84,11 @@ export interface NodeEnv {
    * that was never released when a run drains.
    */
   pool(name: string, capacity: number, order?: PoolOrder): Pool;
+  /**
+   * A wait point owned by this node (single-flight, coalescing). Create gates only through this, so that
+   * `Network.leaks()` can report processes still parked on one when a run drains.
+   */
+  gate(name: string): Gate;
   /**
    * The next nodes in edge order. The list is filled when edges are added, after creation: read it when a
    * request arrives, not while creating the behavior.
