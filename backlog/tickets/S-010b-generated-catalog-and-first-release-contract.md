@@ -5,7 +5,7 @@ milestone: S2
 type: contract
 owner: agent
 review: agent
-status: todo
+status: in-progress
 priority: high
 depends_on: [S-010, S-022, S-023a, S-024, S-025a]
 estimate: 1
