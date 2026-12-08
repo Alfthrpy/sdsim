@@ -169,7 +169,7 @@ The matrix needs these details and the plan does not fix them. Each is an open q
 | G7 | `rate-limiting` 1, 3, 4 | Fixed and sliding window; a counter shared across instances; 429 semantics | S-028 |
 | G8 | second caching lab | Cache write path (ADR 0003 #4) | S-024, S-025c |
 | G9 | `circuit-breaker` 2 | A fallback response when the breaker is open | S-029 |
-| G10 | `connection-pooling` 1 | A connection-setup cost per request in the `db` descriptor | S-025a |
+| G10 | `connection-pooling` 1 | A connection-setup cost per request in the `db` descriptor | none: not built in S-025a (OD-5: the Unit 0 lab does not practise it) |
 | G11 | `cascading-failure` 2 | Bulkheads: separate pools per downstream, expressible with the current nodes or not | S-022, S-083 |
 | G12 | `load-balancer-reverse-proxy` 2 | `hash` as a balancing policy; "least connections" is `least-outstanding` | S-026 |
 | G13 | `rate-limiting` 2 | Client identity for a per-client limit | S-023a, S-028 |

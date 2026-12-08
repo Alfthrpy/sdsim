@@ -84,7 +84,7 @@ export const db: ComponentModule = {
     ],
     honesty: {
       label: "modeled",
-      evidence: ["V1.db.pool", "V1.db.mixed-service", "V1.db.commit-point"],
+      evidence: ["V1.db.pool", "V1.db.mixed-service", "V10.db.commit-point"],
     },
   },
   create: (env) => {

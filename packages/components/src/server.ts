@@ -27,8 +27,9 @@ export interface ServerOptions {
   /** Mean service time of a write, in ms; reads (and every request when this is unset) use `serviceMs`. */
   readonly writeServiceMs?: number;
   /**
-   * Called when a request has been served, at the instant its work is done and before it gives the slot back
-   * and answers: the commit point of a write (MP 4.2), reached whether or not the caller still waits.
+   * Called when a request has been served, at the instant its own work is done and before it gives the slot back
+   * and answers: the commit point of a write (MP 4.2), reached whether or not the caller still waits. For a
+   * leaf only: it fires before any downstream call, so it is refused together with `downstream`.
    */
   readonly onServed?: (request: Request, now: number) => void;
 }
@@ -44,6 +45,9 @@ export interface ServerOptions {
  */
 export function serverBehavior(env: NodeEnv, options: ServerOptions): Behavior {
   const { kernel, recorder } = env;
+  if (options.onServed !== undefined && options.downstream !== undefined) {
+    throw new RangeError("onServed is for a leaf: it fires before the downstream calls");
+  }
   const pool = env.pool("slots", options.slots, options.discipline);
   const probe = recorder.node(env.id, options.slots);
   const sample = meanCvSampler(options.serviceMs / 1000, options.serviceCv, env.rng("service"));

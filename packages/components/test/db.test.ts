@@ -69,7 +69,9 @@ describe("V1.db.pool", () => {
     const want = erlangC(4, 3.2) / (4 - 3.2) + 1;
     expect(relErr(nodeMean(runs), want)).toBeLessThan(0.03);
   });
+});
 
+describe("pool size", () => {
   test("more connections do not slow the same load down: pool 2, 4 and 16 over five seeds", () => {
     const mean = (pool: number): number =>
       nodeMean(
@@ -89,7 +91,7 @@ describe("V1.db.mixed-service", () => {
     const runs = SEEDS.map((seed) =>
       run({
         seed,
-        until: 20_000,
+        until: 60_000,
         rate: 0.8,
         readShare: 0.75,
         db: { pool: 1, read_ms: 500, write_ms: 1500 },
@@ -120,7 +122,7 @@ describe("V1.db.mixed-service", () => {
   });
 });
 
-describe("V1.db.commit-point", () => {
+describe("V10.db.commit-point", () => {
   test("every write commits exactly once even though most clients gave up long before", () => {
     // 5 rps for 300 s, then none until 3000 s so everything drains; 30% writes of 2 s mean, a 100 ms timeout
     const seed = 1;
@@ -212,5 +214,107 @@ describe("V1.db.commit-point", () => {
       { busy: 1, waiting: 1, callerResumed: 0 },
       { busy: 1, waiting: 0, callerResumed: 1 },
     ]);
+  });
+});
+
+describe("V1.db.mixed-service (several connections)", () => {
+  test("the caching lab's db alone: utilization is lambda E[S] / c whatever the shape of the service time", () => {
+    // 90% reads of 20 ms, 10% writes of 30 ms, 4 connections: E[S] = 21 ms
+    for (const [rate, want] of [
+      [80, (80 * 0.021) / 4],
+      [160, (160 * 0.021) / 4],
+    ] as const) {
+      const runs = [1, 2, 3].map((seed) =>
+        run({
+          seed,
+          until: 1200,
+          rate,
+          readShare: 0.9,
+          db: { pool: 4, read_ms: 20, write_ms: 30 },
+        }),
+      );
+      for (const r of runs) {
+        expect(
+          relErr(r.network.recorder.node("db").metrics(100, 1100).utilization, want),
+        ).toBeLessThan(0.03);
+      }
+    }
+  });
+});
+
+describe("a full waiting room", () => {
+  test("a write refused at 100,000 waiting does not commit: commits equal the writes served", () => {
+    const { network } = run({
+      seed: 1,
+      until: 300,
+      rate: 500,
+      readShare: 0,
+      db: { pool: 1, write_ms: 1000 },
+      timeoutMs: 30_000,
+    });
+    const node = network.recorder.node("db");
+    expect(node.rejected.total).toBeGreaterThan(10_000);
+    expect(node.queueLength.max(0, 300)).toBe(100_000);
+    expect(network.recorder.counter("db", "commits").total).toBe(
+      node.completed.total - node.rejected.total,
+    );
+  });
+});
+
+describe("determinism of the db", () => {
+  test("changing write_ms does not change the service time any read draws (separate streams)", () => {
+    const readDurations = (writeMs: number): number[] => {
+      const registry = new Registry();
+      const durations: number[] = [];
+      const born = new Map<number, number>();
+      const probe: ComponentModule = {
+        descriptor: { ...missNode.descriptor, id: "probe" },
+        create: (env) =>
+          serverBehavior(env, {
+            slots: 1000,
+            serviceMs: 100,
+            writeServiceMs: writeMs,
+            serviceCv: 1,
+            queueLimit: 10,
+            discipline: "fifo",
+            onServed: (request, now) => {
+              if (request.write !== true) durations.push(now - (born.get(request.id) as number));
+            },
+          }),
+      };
+      registry.register(probe);
+      const kernel = new Kernel();
+      const network = new Network(kernel, registry, 4);
+      const node = network.add("p", "probe");
+      for (let id = 0; id < 400; id++) {
+        kernel.schedule(id * 0.01, () => {
+          born.set(id, kernel.now);
+          spawn(
+            kernel,
+            (function* (): Process {
+              yield call(node, { id, key: 0, write: id % 2 === 1 });
+            })(),
+          );
+        });
+      }
+      kernel.run();
+      return durations;
+    };
+    const a = readDurations(30);
+    const b = readDurations(900);
+    expect(a.length).toBe(200);
+    expect(b).toEqual(a);
+  });
+
+  test("golden hash: a client with a mixed workload against the db keeps its event log", () => {
+    const { kernel } = run({
+      seed: 6,
+      until: 60,
+      rate: 40,
+      readShare: 0.8,
+      db: { pool: 2, read_ms: 30, write_ms: 80 },
+      timeoutMs: 300,
+    });
+    expect(kernel.logHash).toBe("711b3c4c");
   });
 });
