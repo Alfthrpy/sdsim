@@ -55,6 +55,21 @@ Rules a component author needs:
 | `ToEngine`, `FromEngine`, `RunMode` | The messages in and out; modes `play` (a snapshot after every slice), `skip` and `grade` (progress and result only). Pacing and throttling of snapshots (PLAN: about 10 Hz, at most 200 tokens) belong to the host; the MVP Play replays the S-021 recording (`docs/design/lab-flow.md` section 2), so `play` here is the later live mode. In a result, `t` is the end time when a time limit ended the run and the last event time when it drained | the Worker entry, the UI (by messages) |
 | `RunModel`, `ModelFactory` | What the lab runtime supplies: kernel, end time, `snapshot()`, `result()`, `leaks()` (called only when the run drained before its end time; the model must list every `Pool` it created that still has `busy` or `waiting` above 0) | the lab runtime |
 
+### Metrics recorder (MP 4.5, PLAN 9.1 V2)
+
+Components record through probes and never compute a metric themselves, so a metric means the same everywhere. Time is simulated seconds in 1 s buckets, and latencies and percentiles are in seconds (the lab runtime converts to ms). A window `[from, to)` selects the whole buckets inside it and rates divide by the span of those buckets, so a window whose ends are multiples of the bucket width is exact. Gauges must be carried to the end of the run with `Recorder.close(endTime)` before a final window is read; a gauge's mean over a partial last bucket is over the time it covers. A level that is set and replaced at the same instant still counts towards its `max`, so set a level only when it is settled. Percentiles use a log-bucketed histogram: at most 0.4% relative error for normal numbers (the MP bound is 1%), nearest-rank, no logarithm, so Node and Chromium agree (not yet checked in a browser spec).
+
+Rules for callers: every `arrive` is matched by one `finish`, and every `offer` by one `finish` (a `finish` without one throws); a logical request is finished once, as `ok` only if its first successful reply came in time (the probe does not know the deadline); a request still open at the end of a time-limited run is not in the logical latency. Invariants hold at a stated boundary: goodput is at most throughput at the client-facing node; amplification is at least 1 only at a node every logical request must pass (behind a cache or a limiter it can be below 1); Little's law (`little`) is NaN unless the run drained.
+
+| Export | What | Used by |
+| --- | --- | --- |
+| `Recorder` | One run's series in creation order: `node(id, slots)`, `edge(from, to)`, `logical`, `counter`, `gauge`, `latency`, `amplification(node, from, to)`, `close(endTime)`, `record()` | G1 to G3 (every component); the lab runtime |
+| `NodeProbe`, `NodeMetrics`, `AttemptOutcome` | The standard series of a node: `arrive(t)`, `finish(t, sojourn, outcome)`, gauges `busy`, `queueLength`, `inFlight`; `metrics(from, to)` gives throughput, attempt error rate, utilization (busy over slots), queue length, in flight, p50, p95, p99; `little(endTime)`. A `rejected` attempt is counted as completed and failed but kept out of the node's latency. `queue_age` is not recorded yet: it grows between events, so S-022 defines it | G1 to G3 |
+| `LogicalProbe`, `LogicalMetrics`, `LogicalOutcome` | The client's view: `offer(t)` for a new logical request, `finish(t, latency, outcome)` once per request; offered, goodput (only `ok`, counted once), error rate, latency over finished requests (a timeout counts at its deadline) | G1 to G3 (clients) |
+| `LittleCheck` | `L`, `lambda`, `W` and the relative error of Little's law for one boundary over a run that started and ended empty (PLAN 9.1 V2: within 2%) | the validation suite (S-040) |
+| `RunRecord` | The whole run as plain data (counters per bucket, gauge mean and max per bucket, latency count and p50, p95, p99 per bucket; the last bucket holds events at exactly the end time); `structuredClone`-able. This is what the Play replay reads (`docs/design/lab-flow.md` section 2) | the lab runtime (S-050), the UI (S-063a) |
+| `Counter`, `Gauge`, `LatencySeries` | Types of the series behind the probes; custom series (cache hits, replica lag) come from `recorder.counter(owner, name)` and the like | G1 (cache hit ratio), G3 (queue age) |
+
 ### Registry (ADR 0003 #1)
 
 | Export | What | Used by |
