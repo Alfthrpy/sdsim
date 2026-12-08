@@ -94,9 +94,10 @@ export default tseslint.config(
           paths: [
             {
               name: "@sdsim/engine",
-              importNames: ["Pool", "Station"],
+              importNames: ["Pool", "Station", "Gate"],
               allowTypeImports: true,
-              message: "Create pools with env.pool(...) so that Network.leaks() sees them.",
+              message:
+                "Create pools with env.pool(...) and gates with env.gate(...) so that Network.leaks() sees them.",
             },
           ],
         },

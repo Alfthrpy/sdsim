@@ -22,6 +22,7 @@ export {
   type Process,
   type Request,
 } from "./process/commands.ts";
+export { Gate } from "./process/gate.ts";
 export { Pool, type PoolOrder } from "./process/pool.ts";
 export { LogType, spawn } from "./process/runtime.ts";
 export { Station } from "./process/station.ts";

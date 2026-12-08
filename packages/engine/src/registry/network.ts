@@ -1,5 +1,6 @@
 import type { Kernel } from "../kernel/kernel.ts";
 import { Recorder } from "../metrics/recorder.ts";
+import { Gate } from "../process/gate.ts";
 import { Pool } from "../process/pool.ts";
 import type { Behavior, Node } from "../process/commands.ts";
 import { stream, type RandomStream } from "../rng/streams.ts";
@@ -28,6 +29,7 @@ export class Network {
   readonly #seed: number;
   readonly #nodes = new Map<string, MutableNode>();
   readonly #pools: Array<{ name: string; pool: Pool }> = [];
+  readonly #gates: Array<{ name: string; gate: Gate }> = [];
   /** The run's recorder, shared by every node. */
   readonly recorder: Recorder;
   /** The run's workload, defaults filled in; every node sees it as `NodeEnv.traffic`. */
@@ -47,13 +49,18 @@ export class Network {
   }
 
   /**
-   * One line per pool, across all nodes, that still has a slot held or a waiter. Meaningful once a run has
+   * One line per pool or gate, across all nodes, that still has a slot held or a waiter. Meaningful once a run has
    * drained (nothing can release them any more); the model's `leaks()` returns this.
    */
   leaks(): string[] {
-    return this.#pools
-      .filter(({ pool }) => pool.busy > 0 || pool.waiting > 0)
-      .map(({ name, pool }) => `${name}: busy ${pool.busy}, waiting ${pool.waiting}`);
+    return [
+      ...this.#pools
+        .filter(({ pool }) => pool.busy > 0 || pool.waiting > 0)
+        .map(({ name, pool }) => `${name}: busy ${pool.busy}, waiting ${pool.waiting}`),
+      ...this.#gates
+        .filter(({ gate }) => gate.waiting > 0)
+        .map(({ name, gate }) => `${name}: parked ${gate.waiting}`),
+    ];
   }
 
   /** Create a node of a registered type. Throws `RegistryError` for an unknown type, id or bad params. */
@@ -95,6 +102,11 @@ export class Network {
         const pool = new Pool(this.#kernel, capacity, order);
         this.#pools.push({ name: `${id}/${name}`, pool });
         return pool;
+      },
+      gate: (name) => {
+        const gate = new Gate(this.#kernel);
+        this.#gates.push({ name: `${id}/${name}`, gate });
+        return gate;
       },
       params: resolved.values,
       downstream: node.downstream,

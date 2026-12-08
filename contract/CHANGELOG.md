@@ -16,6 +16,7 @@ Not released. The 0.x line may break in a minor (PLAN 9.6). What this version de
 
 - **Indonesian strings** (`i18n/id.yaml`, S-013): one flat map of keys to strings. A key has the shape of a descriptor `label_key` (`component.cache`, `param.capacity-pct`, `metric.cache-hit-ratio`); ids with underscores are written with hyphens. Groups: `ui.*` (flow chrome, grading result, hints, errors), `state.*` (ok, strained, failing), `honesty.*`, `component.*` (all 12 of MP 4.3), `param.*` and `traffic.*` (those of the four lab specs in sdlab today), `policy.*`, `scenario.*`, `metric.*` (MP 4.5 plus `latency_ms` and `node_status`), `aggregate.*`, `unit.*`, and `mechanism.*` (generic one-line templates with `{node}`, `{other}` and metric placeholders). Adding a key is a minor change; renaming or removing one is a major change once 1.0.0 is out (a key is referenced by descriptors and by the UI). Units `fraction`, `count` and `none` have no key: a fraction is shown as a percentage and the other two show no unit.
 - **Keys for `service` and `api-server`** (S-022): `component.service` (+ `.description`), `param.servers`, `param.service-cv`, `param.queue-limit`, `param.discipline`, `param.downstream` (some with `.description`). Added only; nothing renamed.
+- **Keys for `cache`** (S-024): `param.hit-ms`, `param.coalesce` (both with `.description`). Added only.
 
 ### What `sdlab` has to do before it vendors 0.1.0 (proposals, PLAN 10.4)
 

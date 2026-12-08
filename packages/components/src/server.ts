@@ -4,10 +4,13 @@ import {
   hold,
   meanCvSampler,
   reply,
+  spawn,
   type Behavior,
+  type Node,
   type NodeEnv,
   type Outcome,
   type Parameter,
+  type Process,
   type Request,
 } from "@sdsim/engine";
 
@@ -32,6 +35,10 @@ export interface ServerOptions {
    * leaf only: it fires before any downstream call, so it is refused together with `downstream`.
    */
   readonly onServed?: (request: Request, now: number) => void;
+}
+
+function* fillBack(target: Node, request: Request): Process {
+  yield call(target, { ...request, fill: true });
 }
 
 /**
@@ -82,11 +89,20 @@ export function serverBehavior(env: NodeEnv, options: ServerOptions): Behavior {
       // Edge order until one answers; `miss` means "not here, ask the next". Any answer other than ok is
       // this node's failure: the node has no fallback of its own.
       outcome = "error";
-      for (const target of downstream) {
+      const missed: Node[] = [];
+      for (const target of [...downstream]) {
         const result: Outcome = yield call(target, request);
-        if (result === "miss") continue;
+        if (result === "miss") {
+          missed.push(target);
+          continue;
+        }
         outcome = result === "ok" ? "ok" : "error";
         break;
+      }
+      // Look-aside: a read that a later edge answered is offered back to the nodes that said `miss`, as a
+      // process of its own (the answer to the client does not wait for it; nothing is held meanwhile).
+      if (outcome === "ok" && request.write !== true) {
+        for (const target of missed) spawn(kernel, fillBack(target, request));
       }
     }
 

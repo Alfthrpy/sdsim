@@ -11,6 +11,11 @@ export interface Request {
   readonly key: number;
   /** A write (default: a read). Drawn by the client from `traffic.read_share`. */
   readonly write?: boolean;
+  /**
+   * A fill-back: the caller found the value elsewhere after this node answered `miss`, and now offers it
+   * here to be stored. A node that does not store values answers `ok` and ignores it.
+   */
+  readonly fill?: boolean;
 }
 
 /** What a node does with a request: a generator that yields commands (ADR 0003 #2). */

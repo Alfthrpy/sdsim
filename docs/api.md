@@ -31,7 +31,7 @@ Rules a component author needs:
 | Export | What | Used by |
 | --- | --- | --- |
 | `Behavior`, `Process`, `Command` | Types of a behavior, the generator it returns and what it may yield | all gates |
-| `Request` | `{ id, key, write? }`: a request id, the key index (0 is the most popular) drawn from the traffic's seeded Zipf stream, and whether it is a write (default read) | G1 (cache key); all gates carry it |
+| `Request` | `{ id, key, write?, fill? }`: a request id, the key index (0 is the most popular) drawn from the traffic's seeded Zipf stream, whether it is a write (default read), and whether it is a fill-back (the api-server offers a value to a node that answered `miss`; a node that stores nothing answers `ok` and ignores it) | G1 (cache key); all gates carry it |
 | `Outcome` | `"ok"`, `"error"`, `"rejected"` (refused the work) or `"miss"` (does not have the answer, so the caller may ask the next edge; not a failure): how a node answered | all gates |
 | `Node` | `{ id, index, type, downstream, behavior }`; `downstream` is the next nodes in edge order | all gates |
 | `hold(delay)` | Wait for simulated time | all gates |
@@ -42,6 +42,7 @@ Rules a component author needs:
 | `spawn(kernel, process)` | Start a process with no sender: a client, a traffic source, a test | all gates |
 | `LogType` | The record types the runtime writes to the event log: `arrive`, `reply*`, `handoff*` (each for `Ok`, `Error`, `Rejected` and `Miss`; the two `Miss` types are appended as 8 and 9, so existing hashes do not change) | the golden hashes (not a gate) |
 | `Pool`, `PoolOrder` | `capacity` slots, waiters served FIFO (default) or LIFO (`PoolOrder`), `acquire()` command, `release()`, `busy`, `waiting`; a slot may stay held across a `call`. A waiter cannot be withdrawn and the queue is not bounded (S-105) | G2 (threads, connection pool), G1, G3 |
+| `Gate` | A wait point: `yield gate.wait()` parks the process, `gate.open()` resumes every parked process in order, each as its own event at the current time; reusable; `waiting`. Single flight (cache coalescing): the opener leaves the answer in a variable the waiters read | G1 (cache coalescing), G3 |
 | `Station` | A `Pool` plus one sampled service time: `yield* station.serve()`; checked against M/M/4 | G1 (db), G3 (worker pool) |
 | `Traffic`, `ResolvedTraffic` | The lab spec's `traffic` block (`schedule` of `{at_s, rate}` steps, `read_share`, `keys`, `skew`) and the same with defaults filled in (all reads, 1000 keys, uniform); out-of-range values are `RegistryError` C04 | G1 (client, cache), G2 |
 | `zipfSampler(keys, skew, rng)` | Key index in `[0, keys)` with probability proportional to `(i + 1)^-skew`; skew 0 is uniform; table built once per call (about 0.2 s for the limit of 1,000,000 keys; at skew 3 and that many keys the weights past the first 200,000 or so are lost in rounding, about 1e-7 of the mass), arithmetic that is bit-identical in Node and Chromium | G1 (client), G2 (sharding by key) |
@@ -57,7 +58,7 @@ Rules a component author needs:
 | `RunSession` | `handle(message)`, `step()`, `runToEnd(mode)`, `running`; stops a run that needs more than the event budget with `budget_exceeded` and no result; reports slots left held when a run drains | the lab runtime, the Worker entry, the CLI; all gates |
 | `SessionOptions`, `DEFAULT_EVENT_BUDGET`, `DEFAULT_SLICE_EVENTS` | Event budget per run (5 million, PLAN 9.4) and events per slice | the lab runtime |
 | `ToEngine`, `FromEngine`, `RunMode` | The messages in and out; modes `play` (a snapshot after every slice), `skip` and `grade` (progress and result only). Pacing and throttling of snapshots (PLAN: about 10 Hz, at most 200 tokens) belong to the host; the MVP Play replays the S-021 recording (`docs/design/lab-flow.md` section 2), so `play` here is the later live mode. In a result, `t` is the end time when a time limit ended the run and the last event time when it drained | the Worker entry, the UI (by messages) |
-| `RunModel`, `ModelFactory` | What the lab runtime supplies: kernel, end time, `snapshot()`, `result()`, `leaks()` (called only when the run drained before its end time; the model must list every `Pool` it created that still has `busy` or `waiting` above 0) | the lab runtime |
+| `RunModel`, `ModelFactory` | What the lab runtime supplies: kernel, end time, `snapshot()`, `result()`, `leaks()` (called only when the run drained before its end time; the model must list every `Pool` it created that still has `busy` or `waiting` above 0, and every `Gate` with parked processes) | the lab runtime |
 
 ### Metrics recorder (MP 4.5, PLAN 9.1 V2)
 
@@ -83,8 +84,8 @@ Rules for callers: every `arrive` is matched by one `finish`, and every `offer` 
 | `ComponentModule` | `{ descriptor, create(env) => Behavior }`: what a component exports | all gates |
 | `ComponentDescriptor`, `Parameter`, `Metric`, `Honesty`, `Unit` | The descriptor types; they mirror `contract/descriptor.schema.json` | all gates; the catalog build (not written yet) |
 | `ParamValue`, `ResolvedParams` | A parameter value and the values after defaults were applied | all gates |
-| `NodeEnv` | What `create` receives: `id`, `kernel`, `recorder`, `traffic`, `pool(name, capacity, order?)` (a pool tracked by `Network.leaks()`; create pools only through it), `params`, `downstream` (filled when edges are added, so read it when a request arrives), `rng(purpose)` | all gates |
-| `Network` | One run's topology: `add(id, type, params)`, `connect(from, to)` (edge order is call order), `node`, `nodes`, `recorder`, `traffic`, `leaks()` (every tracked pool still holding or waiting); constructor `(kernel, registry, seed, { recorder?, traffic? })`. Cycles and duplicate edges are not rejected | all gates; the sandbox (G4) |
+| `NodeEnv` | What `create` receives: `id`, `kernel`, `recorder`, `traffic`, `pool(name, capacity, order?)` and `gate(name)` (tracked by `Network.leaks()`; create pools and gates only through them), `params`, `downstream` (filled when edges are added, so read it when a request arrives), `rng(purpose)` | all gates |
+| `Network` | One run's topology: `add(id, type, params)`, `connect(from, to)` (edge order is call order), `node`, `nodes`, `recorder`, `traffic`, `leaks()` (every tracked pool still holding or waiting, every gate with parked processes); constructor `(kernel, registry, seed, { recorder?, traffic? })`. Cycles and duplicate edges are not rejected | all gates; the sandbox (G4) |
 | `checkDescriptor(descriptor)` | The checks JSON Schema cannot do (ids unique, `min <= max`, default inside range or enum), the honesty block's shape, and the schema's structure so a malformed descriptor gives problems, not a crash (rules D01 to D09, `contract/RULES.md`). Does not check that an evidence id names a real test | the catalog build (S-010b, not written yet) |
 | `resolveParams(descriptor, given)` | Fill defaults, reject unknown parameters (C13) and values outside the range (C04); never clamps | `Network`; the lab runtime (not written yet) |
 | `Problem`, `RegistryError` | `{ rule, path, message }` and the error that carries a list of them | `Network`, `Registry`; the lab runtime and CLI (not written yet) |
