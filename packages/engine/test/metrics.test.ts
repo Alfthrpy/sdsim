@@ -1,14 +1,8 @@
 import { describe, expect, test } from "vitest";
 import {
-  BucketIndexer,
-  Buckets,
   call,
-  Counter,
-  Gauge,
   hold,
   Kernel,
-  LatencySeries,
-  LogHistogram,
   Pool,
   Recorder,
   reply,
@@ -17,6 +11,8 @@ import {
   type Node,
   type Process,
 } from "../src/index.ts";
+import { BucketIndexer, LogHistogram } from "../src/metrics/histogram.ts";
+import { Buckets, Counter, Gauge, LatencySeries } from "../src/metrics/series.ts";
 
 const indexer = new BucketIndexer();
 
@@ -121,8 +117,45 @@ describe("Counter and Gauge: exact bucket arithmetic", () => {
   test("a level held across several empty buckets fills each of them", () => {
     const g = new Gauge(buckets, 3);
     g.close(5.5);
-    expect(g.means(6)).toEqual([3, 3, 3, 3, 3, 1.5]);
+    expect(g.means(6)).toEqual([3, 3, 3, 3, 3, 3]); // the last bucket is averaged over the 0.5 s it covers
     expect(g.max(1, 4)).toBe(3);
+  });
+
+  test("windows are whole buckets: rates divide by the span actually counted", () => {
+    const r = new Recorder(1);
+    const node = r.node("n");
+    for (let i = 0; i < 10; i++) {
+      node.arrive(i + 0.5);
+      node.finish(i + 0.5, 0.1, "ok");
+    }
+    r.close(10);
+    expect(node.metrics(0, 10).throughputRps).toBe(1);
+    expect(node.metrics(0, 10.5).throughputRps).toBe(1); // 10.5 holds no whole bucket beyond 10
+    expect(node.metrics(0.5, 10).throughputRps).toBe(1); // starts at the first whole bucket, 1
+    expect(node.metrics(2, 5).throughputRps).toBe(1);
+    expect(Number.isNaN(node.metrics(2.2, 2.8).throughputRps)).toBe(true); // no whole bucket
+    expect(buckets.range(0.5, 10)).toEqual([1, 10]);
+    const g = new Gauge(buckets);
+    g.set(0, 2);
+    g.close(3);
+    expect(g.mean(0.5, 3)).toBe(2);
+    expect(Number.isNaN(g.mean(5, 6))).toBe(true); // never carried there
+  });
+
+  test("a partial last bucket is averaged over the time covered, and a width like 0.1 terminates", () => {
+    const g = new Gauge(buckets);
+    g.set(0, 1);
+    g.close(2.5);
+    expect(g.means(3)).toEqual([1, 1, 1]);
+    const fine = new Gauge(new Buckets(0.1));
+    for (let k = 0; k < 200; k++) fine.set(k * 0.1 + 0.05, k % 3);
+    fine.close(21);
+    expect(fine.area).toBeGreaterThan(0);
+    const tenth = new Buckets(0.3);
+    const h = new Gauge(tenth);
+    h.set(9.05, 1);
+    h.close(9.35);
+    expect(h.area).toBeCloseTo(0.3, 9);
   });
 
   test("a latency series answers by window from the buckets of the time observations ended", () => {
@@ -131,7 +164,6 @@ describe("Counter and Gauge: exact bucket arithmetic", () => {
     for (let i = 0; i < 100; i++) s.add(1.5, 10); // bucket 1: all 10
     expect(s.count).toBe(200);
     expect(s.sum).toBe(1100);
-    expect(s.countIn(0, 1)).toBe(100);
     expect(Math.abs(s.quantile(0.5, 0, 1) - 1)).toBeLessThan(0.01);
     expect(Math.abs(s.quantile(0.5, 1, 2) - 10)).toBeLessThan(0.1);
     expect(Math.abs(s.quantile(0.99, 0, 2) - 10)).toBeLessThan(0.1);
@@ -147,12 +179,15 @@ describe("Counter and Gauge: exact bucket arithmetic", () => {
   });
 });
 
-/** M/M/1 through the real runtime and the recorder: what a component does with the probes. */
-function runMM1(seed: number, lambda: number, mu: number, customers: number) {
+/**
+ * An M/M/c queue through the real runtime and the probes: what a component does with them. The queue length
+ * is the number waiting (a request is in the queue from its arrival until a server takes it).
+ */
+function runQueue(seed: number, lambda: number, mu: number, servers: number, customers: number) {
   const kernel = new Kernel();
   const recorder = new Recorder(1);
-  const probe = recorder.node("server", 1);
-  const server = new Pool(kernel, 1);
+  const probe = recorder.node("server", servers);
+  const pool = new Pool(kernel, servers);
   const work = stream(seed, "server", "service");
   const arrivals = stream(seed, "client", "arrivals");
   const front: Node = {
@@ -163,13 +198,13 @@ function runMM1(seed: number, lambda: number, mu: number, customers: number) {
     *behavior(): Process {
       const arrivedAt = kernel.now;
       probe.arrive(kernel.now);
-      probe.queueLength.set(kernel.now, server.waiting + (server.busy >= 1 ? 1 : 0));
-      yield server.acquire();
-      probe.queueLength.set(kernel.now, server.waiting);
-      probe.busy.set(kernel.now, server.busy);
+      probe.queueLength.set(kernel.now, pool.waiting + (pool.busy >= servers ? 1 : 0));
+      yield pool.acquire();
+      probe.queueLength.set(kernel.now, pool.waiting);
+      probe.busy.set(kernel.now, pool.busy);
       yield hold(work.exponential(mu));
-      server.release();
-      probe.busy.set(kernel.now, server.busy);
+      pool.release();
+      probe.busy.set(kernel.now, pool.busy);
       probe.finish(kernel.now, kernel.now - arrivedAt, "ok");
       yield reply("ok");
     },
@@ -198,41 +233,84 @@ function runMM1(seed: number, lambda: number, mu: number, customers: number) {
   return { recorder, probe, end: kernel.now };
 }
 
-describe("a recorded M/M/1 matches queueing theory (PLAN 9.1: V1 and V2)", () => {
-  const SEEDS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
-  const LAMBDA = 0.5;
-  const MU = 1; // rho 0.5
+/** Erlang C: probability that an arrival waits in M/M/c with offered load a = lambda / mu. */
+function erlangC(c: number, a: number): number {
+  let term = 1;
+  let sum = 1;
+  for (let k = 1; k < c; k++) {
+    term *= a / k;
+    sum += term;
+  }
+  const last = (term * a) / c / (1 - a / c);
+  return last / (sum + last);
+}
 
-  test("Little's law within 2% at the node and for the client; utilization is rho; mean latency is 1/(mu - lambda)", () => {
-    let latency = 0;
-    let utilization = 0;
-    for (const seed of SEEDS) {
-      const { recorder, probe, end } = runMM1(seed, LAMBDA, MU, 40_000);
-      expect(probe.little(end).relativeError, `node, seed ${seed}`).toBeLessThan(0.02);
-      expect(recorder.logical.little(end).relativeError, `client, seed ${seed}`).toBeLessThan(0.02);
-      const m = probe.metrics(0, Math.floor(end));
-      latency += probe.latency.mean(0, Math.floor(end));
-      utilization += m.utilization;
+describe("a recorded M/M/c matches queueing theory (PLAN 9.1: V1 and V2)", () => {
+  // 10 fixed seeds x 40 000 customers started empty and drained. The warm-up is not discarded: Little's
+  // law needs the run to start and end empty. Pooled means have a standard error near 0.4%, so a 2% bar
+  // is about 5 standard errors; p99 and p95 use PLAN 9.1's 10%.
+  const SEEDS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
+  const mean = (xs: number[]): number => xs.reduce((a, b) => a + b, 0) / xs.length;
+  const relErr = (got: number, want: number): number => Math.abs(got - want) / want;
+
+  test("M/M/1 at rho 0.5: Little's law is an identity, and L, Lq, W, utilization and percentiles match theory", () => {
+    const lambda = 0.5;
+    const mu = 1;
+    const rho = lambda / mu;
+    const runs = SEEDS.map((seed) => runQueue(seed, lambda, mu, 1, 40_000));
+    for (const { probe, recorder, end } of runs) {
+      // The counters are consistent by construction, so this is exact up to rounding (it catches
+      // broken instrumentation, not a wrong model).
+      expect(probe.little(end).relativeError).toBeLessThan(1e-9);
+      expect(recorder.logical.little(end).relativeError).toBeLessThan(1e-9);
     }
-    latency /= SEEDS.length;
-    utilization /= SEEDS.length;
-    expect(Math.abs(latency - 1 / (MU - LAMBDA)) / 2).toBeLessThan(0.02); // pooled mean, 2% bar
-    expect(Math.abs(utilization - LAMBDA / MU) / 0.5).toBeLessThan(0.02);
+    const whole = (end: number): number => Math.floor(end);
+    expect(relErr(mean(runs.map((r) => r.probe.little(r.end).L)), rho / (1 - rho))).toBeLessThan(
+      0.02,
+    );
+    expect(
+      relErr(
+        mean(runs.map((r) => r.probe.queueLength.mean(0, whole(r.end)))),
+        (rho * rho) / (1 - rho),
+      ),
+    ).toBeLessThan(0.03);
+    expect(
+      relErr(mean(runs.map((r) => r.probe.latency.mean(0, whole(r.end)))), 1 / (mu - lambda)),
+    ).toBeLessThan(0.02);
+    expect(
+      relErr(mean(runs.map((r) => r.probe.metrics(0, whole(r.end)).utilization)), rho),
+    ).toBeLessThan(0.02);
+    const p = (field: "latencyP50" | "latencyP95" | "latencyP99"): number =>
+      mean(runs.map((r) => r.probe.metrics(0, whole(r.end))[field]));
+    expect(relErr(p("latencyP50"), Math.log(2) / (mu - lambda))).toBeLessThan(0.1);
+    expect(relErr(p("latencyP95"), Math.log(20) / (mu - lambda))).toBeLessThan(0.1);
+    expect(relErr(p("latencyP99"), Math.log(100) / (mu - lambda))).toBeLessThan(0.1);
   });
 
-  test("p99 of the node's latency is ln(100) / (mu - lambda) within 10%", () => {
-    const p99s = SEEDS.map((seed) => {
-      const { probe, end } = runMM1(seed, LAMBDA, MU, 40_000);
-      return probe.metrics(0, Math.floor(end)).latencyP99;
-    });
-    const mean = p99s.reduce((a, b) => a + b, 0) / p99s.length;
+  test("M/M/4 at rho 0.8: utilization is busy over slots, mean latency follows Erlang C, queue length is Lq", () => {
+    const lambda = 3.2;
+    const mu = 1;
+    const c = 4;
+    const runs = SEEDS.map((seed) => runQueue(seed, lambda, mu, c, 40_000));
+    const whole = (end: number): number => Math.floor(end);
     expect(
-      Math.abs(mean - Math.log(100) / (MU - LAMBDA)) / (Math.log(100) / (MU - LAMBDA)),
-    ).toBeLessThan(0.1);
+      relErr(
+        mean(runs.map((r) => r.probe.metrics(0, whole(r.end)).utilization)),
+        lambda / (c * mu),
+      ),
+    ).toBeLessThan(0.02);
+    const wq = erlangC(c, lambda / mu) / (c * mu - lambda);
+    expect(
+      relErr(mean(runs.map((r) => r.probe.latency.mean(0, whole(r.end)))), wq + 1 / mu),
+    ).toBeLessThan(0.03);
+    expect(
+      relErr(mean(runs.map((r) => r.probe.queueLength.mean(0, whole(r.end)))), lambda * wq),
+    ).toBeLessThan(0.05);
+    for (const { probe, end } of runs) expect(probe.little(end).relativeError).toBeLessThan(1e-9);
   });
 
   test("the client's and the node's counts agree, amplification is 1, ratios are in [0, 1]", () => {
-    const { recorder, probe, end } = runMM1(3, LAMBDA, MU, 20_000);
+    const { recorder, probe, end } = runQueue(3, 0.5, 1, 1, 20_000);
     const to = Math.ceil(end);
     expect(recorder.logical.offered.total).toBe(20_000);
     expect(probe.arrivals.total).toBe(20_000);
@@ -292,9 +370,98 @@ describe("logical accounting (MP 4.5)", () => {
   });
 });
 
+describe("guards and edge cases found in review", () => {
+  test("a rejected attempt is completed and failed but not in the node's latency; Little still balances", () => {
+    const r = new Recorder(1);
+    const node = r.node("api");
+    for (let i = 0; i < 120; i++) node.arrive(1);
+    for (let i = 0; i < 100; i++) node.finish(1, 0, "rejected");
+    for (let i = 0; i < 20; i++) node.finish(1.5, 0.5, "ok");
+    r.close(2);
+    const m = node.metrics(0, 2);
+    expect(m.attemptErrorRate).toBeCloseTo(100 / 120, 12);
+    expect(Math.abs(m.latencyP50 - 0.5) / 0.5).toBeLessThan(0.01); // not 0: shedding must not look fast
+    expect(node.latency.count).toBe(20);
+    expect(node.little(2).relativeError).toBeLessThan(1e-9);
+  });
+
+  test("finish without a matching arrive or offer is an error, and little() is NaN while requests are inside", () => {
+    const r = new Recorder(1);
+    expect(() => r.node("a").finish(1, 0.1, "ok")).toThrow(/without a matching arrive/);
+    expect(() => r.logical.finish(1, 0.1, "ok")).toThrow(/without a matching offer/);
+    r.node("b").arrive(0.5);
+    r.close(1);
+    expect(Number.isNaN(r.node("b").little(1).L)).toBe(true);
+    r.logical.offer(1);
+    expect(Number.isNaN(r.logical.little(1).relativeError)).toBe(true);
+  });
+
+  test("a node keeps its slots: asking again with another count is an error, and reading amplification creates nothing", () => {
+    const r = new Recorder(1);
+    r.logical.offer(0.1);
+    expect(r.amplification("db", 0, 1)).toBe(0); // no probe: no attempts reached it
+    expect(r.node("db", 4).slots).toBe(4);
+    expect(() => r.node("db", 8)).toThrow(RangeError);
+    expect(r.node("db").slots).toBe(4);
+  });
+
+  test("the record keeps events at exactly the end time and averages the last bucket over the time it covers", () => {
+    const r = new Recorder(1);
+    const node = r.node("n");
+    node.arrive(2.5);
+    node.finish(10, 7.5, "ok"); // an event at exactly endTime runs under Kernel.run({ untilTime })
+    r.close(10);
+    const record = r.record();
+    expect(record.buckets).toBe(11);
+    const completed = record.counters.find((c) => c.owner === "n" && c.name === "completed");
+    expect(completed?.values.reduce((a, b) => a + b, 0)).toBe(node.completed.total);
+    const inFlight = record.gauges.find((g) => g.owner === "n" && g.name === "in_flight");
+    expect(inFlight?.mean.slice(0, 4)).toEqual([0, 0, 0.5, 1]);
+    const partial = new Recorder(1);
+    partial.node("p").arrive(0);
+    partial.close(2.5);
+    expect(
+      partial.record().gauges.find((g) => g.owner === "p" && g.name === "in_flight")?.mean,
+    ).toEqual([1, 1, 1]);
+  });
+
+  test("histogram worst case: a value on a bucket edge and the one just below the next edge", () => {
+    const h = new LogHistogram(new BucketIndexer());
+    const edge = 1.5; // mantissa starts a bucket
+    const below = 1.5 + 1 / 128 - 1e-12; // the top of that bucket
+    h.add(edge);
+    expect(Math.abs(h.quantile(1) - edge) / edge).toBeLessThan(0.004);
+    const g = new LogHistogram(new BucketIndexer());
+    g.add(below);
+    expect(Math.abs(g.quantile(1) - below) / below).toBeLessThan(0.004);
+    for (let e = -300; e <= 300; e += 7) {
+      const x = 2 ** e;
+      const single = new LogHistogram(new BucketIndexer());
+      single.add(x);
+      expect(Math.abs(single.quantile(1) - x) / x).toBeLessThan(0.004);
+    }
+  });
+
+  test("merge keeps zeros, and the node's utilization divides by its slots", () => {
+    const indexer2 = new BucketIndexer();
+    const a = new LogHistogram(indexer2);
+    const b = new LogHistogram(indexer2);
+    for (let i = 0; i < 3; i++) a.add(0);
+    b.add(4);
+    a.merge(b);
+    expect(a.count).toBe(4);
+    expect(a.quantile(0.5)).toBe(0);
+    const r = new Recorder(1);
+    const node = r.node("pool", 4);
+    node.busy.set(0, 2);
+    r.close(2);
+    expect(node.metrics(0, 2).utilization).toBe(0.5);
+  });
+});
+
 describe("the record", () => {
   test("is plain data in creation order, survives structuredClone, and needs close() first", () => {
-    const { recorder, end } = runMM1(1, 0.5, 1, 2000);
+    const { recorder, end } = runQueue(1, 0.5, 1, 1, 2000);
     const record = recorder.record();
     expect(structuredClone(record)).toEqual(record);
     expect(record.bucketSeconds).toBe(1);
@@ -309,9 +476,9 @@ describe("the record", () => {
   });
 
   test("the same run gives the same record, a different seed a different one", () => {
-    const a = runMM1(4, 0.5, 1, 3000).recorder.record();
-    const b = runMM1(4, 0.5, 1, 3000).recorder.record();
-    const c = runMM1(5, 0.5, 1, 3000).recorder.record();
+    const a = runQueue(4, 0.5, 1, 1, 3000).recorder.record();
+    const b = runQueue(4, 0.5, 1, 1, 3000).recorder.record();
+    const c = runQueue(5, 0.5, 1, 1, 3000).recorder.record();
     expect(a).toEqual(b);
     expect(a).not.toEqual(c);
   });

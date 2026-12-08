@@ -1,4 +1,5 @@
 import { BucketIndexer } from "./histogram.ts";
+
 import { Buckets, Counter, Gauge, LatencySeries } from "./series.ts";
 
 /** How an attempt at a node ended. `ok` is useful work; the other three are failed attempts. */
@@ -30,7 +31,6 @@ export interface NodeMetrics {
   readonly utilization: number;
   readonly queueLengthMean: number;
   readonly queueLengthMax: number;
-  readonly queueAgeMax: number;
   readonly inFlightMean: number;
   /** Attempt latency at the node; NaN if none completed. */
   readonly latencyP50: number;
@@ -52,7 +52,28 @@ export interface LogicalMetrics {
   readonly latencyP99: number;
 }
 
-const rate = (count: number, from: number, to: number): number => count / (to - from);
+/** Events per second over the whole buckets of [from, to); NaN if the window holds no whole bucket. */
+const rate = (series: Counter, from: number, to: number, buckets: Buckets): number => {
+  const span = buckets.span(from, to);
+  return span > 0 ? series.sum(from, to) / span : Number.NaN;
+};
+
+function littleOf(
+  inFlight: Gauge,
+  arrived: number,
+  sojournSum: number,
+  left: number,
+  open: number,
+  endTime: number,
+): LittleCheck {
+  if (open !== 0 || left === 0) {
+    return { L: Number.NaN, lambda: Number.NaN, W: Number.NaN, relativeError: Number.NaN };
+  }
+  const L = inFlight.area / endTime;
+  const lambda = arrived / endTime;
+  const W = sojournSum / left;
+  return { L, lambda, W, relativeError: Math.abs(L - lambda * W) / L };
+}
 
 /** Series of one node: what every component records the same way, so the metrics mean the same everywhere. */
 export class NodeProbe {
@@ -65,12 +86,15 @@ export class NodeProbe {
   readonly rejected: Counter;
   readonly busy: Gauge;
   readonly queueLength: Gauge;
-  readonly queueAge: Gauge;
   readonly inFlight: Gauge;
   readonly latency: LatencySeries;
   #open = 0;
+  #left = 0;
+  #sojournSum = 0;
+  readonly #buckets: Buckets;
 
   constructor(id: string, slots: number, series: Recorder) {
+    this.#buckets = series.buckets;
     this.id = id;
     this.slots = slots;
     this.arrivals = series.counter(id, "arrivals");
@@ -80,7 +104,6 @@ export class NodeProbe {
     this.rejected = series.counter(id, "rejected");
     this.busy = series.gauge(id, "busy");
     this.queueLength = series.gauge(id, "queue_length");
-    this.queueAge = series.gauge(id, "queue_age");
     this.inFlight = series.gauge(id, "in_flight");
     this.latency = series.latency(id, "latency");
   }
@@ -91,13 +114,21 @@ export class NodeProbe {
     this.inFlight.set(t, ++this.#open);
   }
 
-  /** An attempt left the node after `sojourn` simulated seconds in it. */
+  /**
+   * An attempt left the node after `sojourn` simulated seconds in it. Every `arrive` is matched by one
+   * `finish`. A `rejected` attempt (shed at the door) counts as completed and failed but is left out of the
+   * node's latency, so shedding does not make the node look fast; what a `timeout` means at a node is
+   * defined by the component (S-022).
+   */
   finish(t: number, sojourn: number, outcome: AttemptOutcome): void {
+    if (this.#open < 1) throw new Error(`node ${this.id}: finish without a matching arrive`);
     this.completed.add(t);
     if (outcome === "error") this.errors.add(t);
     else if (outcome === "timeout") this.timeouts.add(t);
     else if (outcome === "rejected") this.rejected.add(t);
-    this.latency.add(t, sojourn);
+    if (outcome !== "rejected") this.latency.add(t, sojourn);
+    this.#left++;
+    this.#sojournSum += sojourn;
     this.inFlight.set(t, --this.#open);
   }
 
@@ -107,13 +138,12 @@ export class NodeProbe {
     const failed =
       this.errors.sum(from, to) + this.timeouts.sum(from, to) + this.rejected.sum(from, to);
     return {
-      arrivalsRps: rate(this.arrivals.sum(from, to), from, to),
-      throughputRps: rate(done, from, to),
+      arrivalsRps: rate(this.arrivals, from, to, this.#buckets),
+      throughputRps: rate(this.completed, from, to, this.#buckets),
       attemptErrorRate: done === 0 ? Number.NaN : failed / done,
       utilization: this.busy.mean(from, to) / this.slots,
       queueLengthMean: this.queueLength.mean(from, to),
       queueLengthMax: this.queueLength.max(from, to),
-      queueAgeMax: this.queueAge.max(from, to),
       inFlightMean: this.inFlight.mean(from, to),
       latencyP50: this.latency.quantile(0.5, from, to),
       latencyP95: this.latency.quantile(0.95, from, to),
@@ -121,12 +151,19 @@ export class NodeProbe {
     };
   }
 
-  /** Little's law over the whole run; meaningful when the run starts empty and drains (PLAN 9.1). */
+  /**
+   * Little's law over a run of `endTime` seconds that started empty and drained (PLAN 9.1 V2): every
+   * attempt that arrived has left, rejected ones included. All fields are NaN if requests are still inside.
+   */
   little(endTime: number): LittleCheck {
-    const L = this.inFlight.area / endTime;
-    const lambda = this.arrivals.total / endTime;
-    const W = this.latency.sum / this.latency.count;
-    return { L, lambda, W, relativeError: Math.abs(L - lambda * W) / L };
+    return littleOf(
+      this.inFlight,
+      this.arrivals.total,
+      this.#sojournSum,
+      this.#left,
+      this.#open,
+      endTime,
+    );
   }
 }
 
@@ -139,8 +176,12 @@ export class LogicalProbe {
   readonly inFlight: Gauge;
   readonly latency: LatencySeries;
   #open = 0;
+  #left = 0;
+  #sojournSum = 0;
+  readonly #buckets: Buckets;
 
   constructor(series: Recorder) {
+    this.#buckets = series.buckets;
     this.offered = series.counter("logical", "offered");
     this.goodput = series.counter("logical", "goodput");
     this.failed = series.counter("logical", "failed");
@@ -157,9 +198,14 @@ export class LogicalProbe {
 
   /**
    * The logical request ended for the client after `latency` seconds. Pass the deadline as the latency of
-   * a request that timed out, so shortening a timeout cannot hide slow requests (MP 4.5).
+   * a request that timed out, so shortening a timeout cannot hide slow requests (MP 4.5). The caller
+   * decides `ok` (the first successful reply, in time) against `deadline`, and finishes each logical
+   * request exactly once; a request still open when the run ends is not counted in the latency.
    */
   finish(t: number, latency: number, outcome: LogicalOutcome): void {
+    if (this.#open < 1) throw new Error("logical finish without a matching offer");
+    this.#left++;
+    this.#sojournSum += latency;
     if (outcome === "ok") this.goodput.add(t);
     else {
       this.failed.add(t);
@@ -173,8 +219,8 @@ export class LogicalProbe {
     const ok = this.goodput.sum(from, to);
     const failed = this.failed.sum(from, to);
     return {
-      offeredRps: rate(this.offered.sum(from, to), from, to),
-      goodputRps: rate(ok, from, to),
+      offeredRps: rate(this.offered, from, to, this.#buckets),
+      goodputRps: rate(this.goodput, from, to, this.#buckets),
       errorRate: ok + failed === 0 ? Number.NaN : failed / (ok + failed),
       latencyP50: this.latency.quantile(0.5, from, to),
       latencyP95: this.latency.quantile(0.95, from, to),
@@ -182,11 +228,16 @@ export class LogicalProbe {
     };
   }
 
+  /** Little's law for the client's boundary, over a run that started empty and drained. */
   little(endTime: number): LittleCheck {
-    const L = this.inFlight.area / endTime;
-    const lambda = this.offered.total / endTime;
-    const W = this.latency.sum / this.latency.count;
-    return { L, lambda, W, relativeError: Math.abs(L - lambda * W) / L };
+    return littleOf(
+      this.inFlight,
+      this.offered.total,
+      this.#sojournSum,
+      this.#left,
+      this.#open,
+      endTime,
+    );
   }
 }
 
@@ -194,7 +245,7 @@ export class LogicalProbe {
 export interface RunRecord {
   readonly bucketSeconds: number;
   readonly endTime: number;
-  /** Number of whole or partial buckets that cover [0, endTime]. */
+  /** Number of buckets that cover [0, endTime], the last one possibly partial or holding only events at endTime. */
   readonly buckets: number;
   readonly counters: ReadonlyArray<{ owner: string; name: string; values: number[] }>;
   /** Time-average and maximum per bucket. */
@@ -256,15 +307,20 @@ export class Recorder {
     return entry.series;
   }
 
-  /** The standard series of a node with `slots` servers, threads or connections (`slots` >= 1). */
-  node(id: string, slots = 1): NodeProbe {
+  /**
+   * The standard series of a node with `slots` servers, threads or connections (an integer >= 1, default 1
+   * for a new node). Asking again for an existing node returns the same probe; a different `slots` is an error.
+   */
+  node(id: string, slots?: number): NodeProbe {
+    if (slots !== undefined && (!Number.isInteger(slots) || slots < 1)) {
+      throw new RangeError(`slots must be an integer >= 1, got ${slots}`);
+    }
     let probe = this.#nodes.get(id);
     if (probe === undefined) {
-      if (!Number.isInteger(slots) || slots < 1) {
-        throw new RangeError(`slots must be an integer >= 1, got ${slots}`);
-      }
-      probe = new NodeProbe(id, slots, this);
+      probe = new NodeProbe(id, slots ?? 1, this);
       this.#nodes.set(id, probe);
+    } else if (slots !== undefined && probe.slots !== slots) {
+      throw new RangeError(`node ${id} already has ${probe.slots} slots, not ${slots}`);
     }
     return probe;
   }
@@ -276,11 +332,13 @@ export class Recorder {
 
   /**
    * MP 4.5 `amplification`: attempts that reached the node over logical requests offered, in the buckets
-   * of [from, to); NaN when nothing was offered.
+   * of [from, to); NaN when nothing was offered. It is at least 1 only at a node every logical request
+   * must pass (a node behind a cache or a limiter can read below 1); 0 for a node with no probe.
    */
   amplification(nodeId: string, from: number, to: number): number {
     const offered = this.logical.offered.sum(from, to);
-    return offered === 0 ? Number.NaN : this.node(nodeId).arrivals.sum(from, to) / offered;
+    if (offered === 0) return Number.NaN;
+    return (this.#nodes.get(nodeId)?.arrivals.sum(from, to) ?? 0) / offered;
   }
 
   /** Carry every gauge to `endTime`. Call once when the run ends, before reading any final window. */
@@ -289,15 +347,12 @@ export class Recorder {
     this.#closedAt = endTime;
   }
 
-  get closedAt(): number | undefined {
-    return this.#closedAt;
-  }
-
   /** The recorded series as plain data. Needs `close` first. */
   record(): RunRecord {
     const endTime = this.#closedAt;
     if (endTime === undefined) throw new Error("close(endTime) the recorder before record()");
-    const n = Math.max(1, Math.ceil(endTime / this.buckets.width));
+    // Events at exactly endTime are run, so they get a bucket of their own when endTime is a multiple of the width.
+    const n = Math.floor(endTime / this.buckets.width) + 1;
     return {
       bucketSeconds: this.buckets.width,
       endTime,

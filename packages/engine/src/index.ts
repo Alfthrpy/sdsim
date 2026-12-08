@@ -48,8 +48,7 @@ export {
   type SessionOptions,
 } from "./kernel/session.ts";
 export { EventHeap } from "./kernel/heap.ts";
-export { BucketIndexer, LogHistogram } from "./metrics/histogram.ts";
-export { Buckets, Counter, Gauge, LatencySeries } from "./metrics/series.ts";
+export type { Counter, Gauge, LatencySeries } from "./metrics/series.ts";
 export {
   LogicalProbe,
   NodeProbe,

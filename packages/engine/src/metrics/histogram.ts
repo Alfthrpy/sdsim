@@ -2,7 +2,8 @@
  * Maps a positive number to a bucket of relative width 2^-7 (0.78%) and back, from the bits of the IEEE
  * double: exponent plus the top 7 mantissa bits. Only integer shifts, no logarithm, so the buckets are the
  * same in Node and in a browser (engineering.md). A bucket's representative is its midpoint, at most 0.39%
- * from any value in it: the 1% bound of MP 4.5 with room to spare.
+ * from any value in it (worst case 2^-8 at a bucket edge): the 1% bound of MP 4.5 with room to spare. The bound
+ * holds for normal doubles; values below 2.2e-308 are kept but their error is not bounded.
  */
 export class BucketIndexer {
   readonly #view = new DataView(new ArrayBuffer(8)); // scratch: fully written before every read

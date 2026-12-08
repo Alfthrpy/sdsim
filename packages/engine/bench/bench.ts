@@ -2,6 +2,7 @@
 // Lives outside src/ because it reads the wall clock, which the engine must never do.
 import {
   Kernel,
+  Recorder,
   RunSession,
   runMMcCallbacks,
   runMMcProcesses,
@@ -87,3 +88,31 @@ function sessionOverhead(): void {
   );
 }
 sessionOverhead();
+
+// What recording costs per request: a logical offer and finish, a node arrive and finish, and the two
+// gauge updates a pool-backed component makes (busy, queue length). Timestamps are precomputed.
+function recordingCost(): void {
+  const total = 2_000_000;
+  const times = Array.from({ length: total }, (_, i) => i * 0.001);
+  const rates: number[] = [];
+  for (let round = 0; round < 4; round++) {
+    const recorder = new Recorder(1);
+    const node = recorder.node("n", 4);
+    const start = performance.now();
+    for (let i = 0; i < total; i++) {
+      const t = times[i] as number;
+      recorder.logical.offer(t);
+      node.arrive(t);
+      node.queueLength.set(t, i & 3);
+      node.busy.set(t, 1 + (i & 3));
+      node.finish(t, 0.005 + (i & 7) * 0.001, "ok");
+      recorder.logical.finish(t, 0.006, "ok");
+    }
+    if (round > 0) rates.push(((performance.now() - start) * 1e6) / total);
+  }
+  rates.sort((a, b) => a - b);
+  console.log(
+    `recording one request: median ${(rates[1] as number).toFixed(0)} ns (min ${(rates[0] as number).toFixed(0)}, max ${(rates[2] as number).toFixed(0)})`,
+  );
+}
+recordingCost();

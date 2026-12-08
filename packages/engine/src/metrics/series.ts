@@ -15,6 +15,12 @@ export class Buckets {
     return Math.floor(t / this.width);
   }
 
+  /** Seconds covered by the whole buckets of [from, to): the divisor of a rate over that window. */
+  span(from: number, to: number): number {
+    const [first, end] = this.range(from, to);
+    return (end - first) * this.width;
+  }
+
   /**
    * The whole buckets of the window [from, to): bucket i is in when from <= i * width and
    * (i + 1) * width <= to. A window that is a multiple of the width is exact.
@@ -64,7 +70,8 @@ export class Counter {
 
 /**
  * A level that changes over time (busy slots, queue length, requests in flight): its time-average and
- * maximum per bucket. `set(t, v)` says the level is `v` from `t` on; `close(t)` carries the last level to
+ * maximum per bucket. A level that is set and replaced at the same instant still counts towards `max`
+ * (a component should set a level only when it is settled); it adds nothing to the mean. `set(t, v)` says the level is `v` from `t` on; `close(t)` carries the last level to
  * `t`, and must be called before reading a window that reaches the end of the run.
  */
 export class Gauge {
@@ -102,8 +109,8 @@ export class Gauge {
     if (t < this.#since) throw new RangeError(`gauge time went back: ${t} < ${this.#since}`);
     const w = this.#buckets.width;
     let from = this.#since;
+    let i = this.#buckets.index(from);
     while (from < t) {
-      const i = this.#buckets.index(from);
       const edge = (i + 1) * w;
       const to = edge < t ? edge : t;
       while (this.#area.length <= i) this.#area.push(0);
@@ -112,16 +119,30 @@ export class Gauge {
       if (this.#value > (this.#max[i] as number)) this.#max[i] = this.#value;
       this.#totalArea += this.#value * (to - from);
       from = to;
+      i++;
     }
     this.#since = t;
   }
 
-  /** Time-average over the whole buckets of [from, to). */
+  /** Seconds of bucket `i` that the gauge has been carried through (a partial last bucket is shorter). */
+  #covered(i: number): number {
+    const w = this.#buckets.width;
+    return Math.min(w, Math.max(0, this.#since - i * w));
+  }
+
+  /**
+   * Time-average over the whole buckets of [from, to), over the time the gauge was carried through
+   * (so a partial last bucket is not diluted); NaN when that time is zero.
+   */
   mean(from: number, to: number): number {
     const [first, end] = this.#buckets.range(from, to);
     let area = 0;
-    for (let i = first; i < end && i < this.#area.length; i++) area += this.#area[i] as number;
-    return end > first ? area / ((end - first) * this.#buckets.width) : Number.NaN;
+    let time = 0;
+    for (let i = first; i < end; i++) {
+      area += this.#area[i] ?? 0;
+      time += this.#covered(i);
+    }
+    return time > 0 ? area / time : Number.NaN;
   }
 
   /** Largest level seen in the whole buckets of [from, to). */
@@ -138,8 +159,12 @@ export class Gauge {
     return this.#totalArea;
   }
 
+  /** Per bucket time-average over the time covered (0 for a bucket not reached). */
   means(n: number): number[] {
-    return Array.from({ length: n }, (_, i) => (this.#area[i] ?? 0) / this.#buckets.width);
+    return Array.from({ length: n }, (_, i) => {
+      const covered = this.#covered(i);
+      return covered > 0 ? (this.#area[i] ?? 0) / covered : 0;
+    });
   }
 
   maxima(n: number): number[] {
@@ -190,10 +215,6 @@ export class LatencySeries {
       if (h !== undefined) merged.merge(h);
     }
     return merged;
-  }
-
-  countIn(from: number, to: number): number {
-    return this.#window(from, to).count;
   }
 
   /** The q-quantile of the observations that ended in the whole buckets of [from, to); NaN if none. */
