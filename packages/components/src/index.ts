@@ -1,1 +1,8 @@
-export {};
+import type { ComponentModule } from "@sdsim/engine";
+import { apiServer } from "./api-server/index.ts";
+import { service } from "./service/index.ts";
+
+export { apiServer, service };
+
+/** The curated list the contract catalog is generated from (ADR 0003 #1). */
+export const curated: readonly ComponentModule[] = [service, apiServer];

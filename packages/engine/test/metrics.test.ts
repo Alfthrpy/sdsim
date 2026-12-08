@@ -371,6 +371,24 @@ describe("logical accounting (MP 4.5)", () => {
 });
 
 describe("guards and edge cases found in review", () => {
+  test("a refusal at the door is arrived, completed and rejected, but never in flight", () => {
+    const node = new Recorder().node("n", 1);
+    node.arrive(1);
+    for (let i = 0; i < 5; i++) node.shed(1);
+    node.finish(2, 1, "ok");
+    node.arrive(2);
+    node.finish(3, 1, "ok");
+    expect(node.inFlight.max(0, 10)).toBe(1); // the refusals did not raise it
+    const m = node.metrics(0, 10);
+    expect(node.rejected.total).toBe(5);
+    expect(node.arrivals.total).toBe(7);
+    expect(node.completed.total).toBe(7);
+    expect(m.shedRate).toBeCloseTo(5 / 7, 12);
+    expect(m.attemptErrorRate).toBeCloseTo(5 / 7, 12);
+    expect(Math.abs(m.latencyP50 - 1) / 1).toBeLessThan(0.01); // the refusals are not in the latency
+    expect(node.little(10).relativeError).toBeLessThan(1e-9);
+  });
+
   test("a rejected attempt is completed and failed but not in the node's latency; Little still balances", () => {
     const r = new Recorder(1);
     const node = r.node("api");

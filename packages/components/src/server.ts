@@ -1,0 +1,118 @@
+import {
+  call,
+  callMany,
+  hold,
+  meanCvSampler,
+  reply,
+  type Behavior,
+  type NodeEnv,
+  type Outcome,
+  type Parameter,
+} from "@sdsim/engine";
+
+/** How an api-server uses its downstream edges for one request. */
+export type DownstreamMode = "until-answer" | "fan-out";
+
+export interface ServerOptions {
+  /** Requests served at the same time (threads, or instances x threads). */
+  readonly slots: number;
+  readonly serviceMs: number;
+  readonly serviceCv: number;
+  /** Most requests that may wait for a slot; the next arrival is rejected. */
+  readonly queueLimit: number;
+  readonly discipline: "fifo" | "lifo";
+  /** `undefined`: a leaf that does its own work and answers `ok` (the generic service). */
+  readonly downstream?: DownstreamMode;
+}
+
+/**
+ * The one behavior behind `service` and `api-server` (ADR 0003: one mechanism per behavior, not per name).
+ *
+ * A request takes a slot (waiting in the line if none is free, or being rejected if the line is full), works
+ * for a sampled service time, then calls downstream while still holding the slot (a synchronous call), and
+ * gives the slot back just before it answers.
+ *
+ * Time unit: simulated seconds; parameters in ms are converted here and nowhere else.
+ */
+export function serverBehavior(env: NodeEnv, options: ServerOptions): Behavior {
+  const { kernel, recorder } = env;
+  const pool = env.pool("slots", options.slots, options.discipline);
+  const probe = recorder.node(env.id, options.slots);
+  const sample = meanCvSampler(options.serviceMs / 1000, options.serviceCv, env.rng("service"));
+
+  return function* (request) {
+    const arrived = kernel.now;
+    const mustWait = pool.busy >= pool.capacity;
+    if (mustWait && pool.waiting >= options.queueLimit) {
+      probe.shed(arrived); // arrives and is refused in one step: never in flight
+      yield reply("rejected");
+      return;
+    }
+    probe.arrive(arrived);
+    // The state the pool will be in once the runtime has processed the acquire below.
+    probe.busy.set(arrived, pool.busy + (mustWait ? 0 : 1));
+    probe.queueLength.set(arrived, pool.waiting + (mustWait ? 1 : 0));
+    yield pool.acquire();
+
+    yield hold(sample());
+
+    let outcome: Outcome = "ok";
+    const downstream = env.downstream;
+    if (options.downstream === "fan-out" && downstream.length > 0) {
+      const result: Outcome = yield callMany(downstream, request, downstream.length);
+      outcome = result === "ok" ? "ok" : "error";
+    } else if (options.downstream === "until-answer" && downstream.length > 0) {
+      // Edge order until one answers; `miss` means "not here, ask the next". Any answer other than ok is
+      // this node's failure: the node has no fallback of its own.
+      outcome = "error";
+      for (const target of downstream) {
+        const result: Outcome = yield call(target, request);
+        if (result === "miss") continue;
+        outcome = result === "ok" ? "ok" : "error";
+        break;
+      }
+    }
+
+    const done = kernel.now;
+    pool.release();
+    probe.busy.set(done, pool.busy);
+    probe.queueLength.set(done, pool.waiting);
+    probe.finish(done, done - arrived, outcome === "ok" ? "ok" : "error");
+    yield reply(outcome);
+  };
+}
+
+const num = (
+  id: string,
+  kind: "number" | "integer",
+  unit: "ms" | "count" | "none",
+  min: number,
+  max: number,
+  dflt: number,
+): Parameter => ({
+  id,
+  label_key: `param.${id.replaceAll("_", "-")}`,
+  kind,
+  unit,
+  min,
+  max,
+  default: dflt,
+});
+
+/** Parameters the generic service and the api-server share (R7 names; unit suffixes). */
+export const sharedParameters: readonly Parameter[] = [
+  num("service_ms", "number", "ms", 0.01, 100_000, 10),
+  num("service_cv", "number", "none", 0.2, 5, 1),
+  num("queue_limit", "integer", "count", 0, 100_000, 100_000),
+  {
+    id: "discipline",
+    label_key: "param.discipline",
+    kind: "enum",
+    unit: "none",
+    values: ["fifo", "lifo"],
+    default: "fifo",
+  },
+];
+
+export const asDiscipline = (value: unknown): "fifo" | "lifo" =>
+  value === "lifo" ? "lifo" : "fifo";
