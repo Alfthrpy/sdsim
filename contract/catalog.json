@@ -1,0 +1,550 @@
+{
+  "contract_version": "0.1.0",
+  "components": [
+    {
+      "kind": "component",
+      "id": "api-server",
+      "label_key": "component.api-server",
+      "description_key": "component.api-server.description",
+      "parameters": [
+        {
+          "id": "instances",
+          "label_key": "param.instances",
+          "kind": "integer",
+          "unit": "count",
+          "min": 1,
+          "max": 64,
+          "default": 1
+        },
+        {
+          "id": "threads",
+          "label_key": "param.threads",
+          "kind": "integer",
+          "unit": "count",
+          "min": 1,
+          "max": 1024,
+          "default": 16
+        },
+        {
+          "id": "service_ms",
+          "label_key": "param.service-ms",
+          "kind": "number",
+          "unit": "ms",
+          "min": 0.01,
+          "max": 100000,
+          "default": 10
+        },
+        {
+          "id": "service_cv",
+          "label_key": "param.service-cv",
+          "kind": "number",
+          "unit": "none",
+          "min": 0.2,
+          "max": 5,
+          "default": 1
+        },
+        {
+          "id": "queue_limit",
+          "label_key": "param.queue-limit",
+          "kind": "integer",
+          "unit": "count",
+          "min": 0,
+          "max": 100000,
+          "default": 100000
+        },
+        {
+          "id": "discipline",
+          "label_key": "param.discipline",
+          "kind": "enum",
+          "unit": "none",
+          "values": [
+            "fifo",
+            "lifo"
+          ],
+          "default": "fifo"
+        },
+        {
+          "id": "downstream",
+          "label_key": "param.downstream",
+          "kind": "enum",
+          "unit": "none",
+          "values": [
+            "until-answer",
+            "fan-out"
+          ],
+          "default": "until-answer"
+        }
+      ],
+      "metrics": [
+        {
+          "id": "throughput_rps",
+          "label_key": "metric.throughput-rps",
+          "unit": "rps",
+          "aggregates": [
+            "mean"
+          ]
+        },
+        {
+          "id": "utilization",
+          "label_key": "metric.utilization",
+          "unit": "fraction",
+          "aggregates": [
+            "mean",
+            "max"
+          ]
+        },
+        {
+          "id": "queue_length",
+          "label_key": "metric.queue-length",
+          "unit": "count",
+          "aggregates": [
+            "mean",
+            "max"
+          ]
+        },
+        {
+          "id": "in_flight",
+          "label_key": "metric.in-flight",
+          "unit": "count",
+          "aggregates": [
+            "mean",
+            "max"
+          ]
+        },
+        {
+          "id": "latency_ms",
+          "label_key": "metric.latency-ms",
+          "unit": "ms",
+          "aggregates": [
+            "mean",
+            "p99"
+          ]
+        }
+      ],
+      "honesty": {
+        "label": "modeled",
+        "evidence": [
+          "V1.api-server.mmc",
+          "V1.api-server.sync-holding",
+          "V1.api-server.until-answer",
+          "V1.api-server.fan-out"
+        ]
+      }
+    },
+    {
+      "kind": "component",
+      "id": "cache",
+      "label_key": "component.cache",
+      "description_key": "component.cache.description",
+      "parameters": [
+        {
+          "id": "mode",
+          "label_key": "param.mode",
+          "kind": "enum",
+          "unit": "none",
+          "values": [
+            "look-aside",
+            "read-through"
+          ],
+          "default": "look-aside"
+        },
+        {
+          "id": "capacity_pct",
+          "label_key": "param.capacity-pct",
+          "kind": "number",
+          "unit": "percent",
+          "min": 0,
+          "max": 100,
+          "default": 10
+        },
+        {
+          "id": "ttl_s",
+          "label_key": "param.ttl-s",
+          "kind": "number",
+          "unit": "s",
+          "min": 0,
+          "max": 86400,
+          "default": 60
+        },
+        {
+          "id": "hit_ms",
+          "label_key": "param.hit-ms",
+          "kind": "number",
+          "unit": "ms",
+          "min": 0,
+          "max": 1000,
+          "default": 1
+        },
+        {
+          "id": "coalesce",
+          "label_key": "param.coalesce",
+          "kind": "boolean",
+          "unit": "none",
+          "default": false
+        }
+      ],
+      "metrics": [
+        {
+          "id": "throughput_rps",
+          "label_key": "metric.throughput-rps",
+          "unit": "rps",
+          "aggregates": [
+            "mean"
+          ]
+        },
+        {
+          "id": "attempt_error_rate",
+          "label_key": "metric.attempt-error-rate",
+          "unit": "fraction",
+          "aggregates": [
+            "mean"
+          ]
+        },
+        {
+          "id": "in_flight",
+          "label_key": "metric.in-flight",
+          "unit": "count",
+          "aggregates": [
+            "mean",
+            "max"
+          ]
+        },
+        {
+          "id": "latency_ms",
+          "label_key": "metric.latency-ms",
+          "unit": "ms",
+          "aggregates": [
+            "mean",
+            "p99"
+          ]
+        },
+        {
+          "id": "cache_hit_ratio",
+          "label_key": "metric.cache-hit-ratio",
+          "unit": "fraction",
+          "aggregates": [
+            "mean"
+          ]
+        }
+      ],
+      "honesty": {
+        "label": "modeled",
+        "evidence": [
+          "V1.cache.lru-uniform",
+          "V1.cache.che-zipf",
+          "V1.cache.ttl-cycle",
+          "V1.cache.cold-start",
+          "V1.cache.coalescing"
+        ]
+      }
+    },
+    {
+      "kind": "component",
+      "id": "client",
+      "label_key": "component.client",
+      "description_key": "component.client.description",
+      "parameters": [
+        {
+          "id": "timeout_ms",
+          "label_key": "param.timeout-ms",
+          "kind": "number",
+          "unit": "ms",
+          "min": 50,
+          "max": 30000,
+          "default": 2000
+        },
+        {
+          "id": "retries",
+          "label_key": "param.retries",
+          "kind": "integer",
+          "unit": "count",
+          "min": 0,
+          "max": 0,
+          "default": 0
+        }
+      ],
+      "metrics": [
+        {
+          "id": "offered_rps",
+          "label_key": "metric.offered-rps",
+          "unit": "rps",
+          "aggregates": [
+            "mean"
+          ]
+        },
+        {
+          "id": "goodput_rps",
+          "label_key": "metric.goodput-rps",
+          "unit": "rps",
+          "aggregates": [
+            "mean"
+          ]
+        },
+        {
+          "id": "error_rate",
+          "label_key": "metric.error-rate",
+          "unit": "fraction",
+          "aggregates": [
+            "mean"
+          ]
+        },
+        {
+          "id": "latency_p50",
+          "label_key": "metric.latency-p50",
+          "unit": "ms",
+          "aggregates": [
+            "mean",
+            "p99"
+          ]
+        },
+        {
+          "id": "latency_p95",
+          "label_key": "metric.latency-p95",
+          "unit": "ms",
+          "aggregates": [
+            "mean",
+            "p99"
+          ]
+        },
+        {
+          "id": "latency_p99",
+          "label_key": "metric.latency-p99",
+          "unit": "ms",
+          "aggregates": [
+            "mean",
+            "p99"
+          ]
+        },
+        {
+          "id": "in_flight",
+          "label_key": "metric.in-flight",
+          "unit": "count",
+          "aggregates": [
+            "mean",
+            "max"
+          ]
+        }
+      ],
+      "honesty": {
+        "label": "modeled",
+        "evidence": [
+          "V1.client.poisson",
+          "V1.client.schedule",
+          "V1.client.read-share",
+          "V1.client.zipf",
+          "V1.client.timeout-censoring"
+        ]
+      }
+    },
+    {
+      "kind": "component",
+      "id": "db",
+      "label_key": "component.db",
+      "description_key": "component.db.description",
+      "parameters": [
+        {
+          "id": "pool",
+          "label_key": "param.pool",
+          "kind": "integer",
+          "unit": "count",
+          "min": 1,
+          "max": 1024,
+          "default": 10
+        },
+        {
+          "id": "read_ms",
+          "label_key": "param.read-ms",
+          "kind": "number",
+          "unit": "ms",
+          "min": 0.01,
+          "max": 100000,
+          "default": 20
+        },
+        {
+          "id": "write_ms",
+          "label_key": "param.write-ms",
+          "kind": "number",
+          "unit": "ms",
+          "min": 0.01,
+          "max": 100000,
+          "default": 30
+        }
+      ],
+      "metrics": [
+        {
+          "id": "throughput_rps",
+          "label_key": "metric.throughput-rps",
+          "unit": "rps",
+          "aggregates": [
+            "mean"
+          ]
+        },
+        {
+          "id": "attempt_error_rate",
+          "label_key": "metric.attempt-error-rate",
+          "unit": "fraction",
+          "aggregates": [
+            "mean"
+          ]
+        },
+        {
+          "id": "utilization",
+          "label_key": "metric.utilization",
+          "unit": "fraction",
+          "aggregates": [
+            "mean",
+            "max"
+          ]
+        },
+        {
+          "id": "queue_length",
+          "label_key": "metric.queue-length",
+          "unit": "count",
+          "aggregates": [
+            "mean",
+            "max"
+          ]
+        },
+        {
+          "id": "in_flight",
+          "label_key": "metric.in-flight",
+          "unit": "count",
+          "aggregates": [
+            "mean",
+            "max"
+          ]
+        },
+        {
+          "id": "latency_ms",
+          "label_key": "metric.latency-ms",
+          "unit": "ms",
+          "aggregates": [
+            "mean",
+            "p99"
+          ]
+        }
+      ],
+      "honesty": {
+        "label": "modeled",
+        "evidence": [
+          "V1.db.pool",
+          "V1.db.mixed-service",
+          "V10.db.commit-point"
+        ]
+      }
+    },
+    {
+      "kind": "component",
+      "id": "service",
+      "label_key": "component.service",
+      "description_key": "component.service.description",
+      "parameters": [
+        {
+          "id": "servers",
+          "label_key": "param.servers",
+          "kind": "integer",
+          "unit": "count",
+          "min": 1,
+          "max": 1024,
+          "default": 1
+        },
+        {
+          "id": "service_ms",
+          "label_key": "param.service-ms",
+          "kind": "number",
+          "unit": "ms",
+          "min": 0.01,
+          "max": 100000,
+          "default": 10
+        },
+        {
+          "id": "service_cv",
+          "label_key": "param.service-cv",
+          "kind": "number",
+          "unit": "none",
+          "min": 0.2,
+          "max": 5,
+          "default": 1
+        },
+        {
+          "id": "queue_limit",
+          "label_key": "param.queue-limit",
+          "kind": "integer",
+          "unit": "count",
+          "min": 0,
+          "max": 100000,
+          "default": 100000
+        },
+        {
+          "id": "discipline",
+          "label_key": "param.discipline",
+          "kind": "enum",
+          "unit": "none",
+          "values": [
+            "fifo",
+            "lifo"
+          ],
+          "default": "fifo"
+        }
+      ],
+      "metrics": [
+        {
+          "id": "throughput_rps",
+          "label_key": "metric.throughput-rps",
+          "unit": "rps",
+          "aggregates": [
+            "mean"
+          ]
+        },
+        {
+          "id": "utilization",
+          "label_key": "metric.utilization",
+          "unit": "fraction",
+          "aggregates": [
+            "mean",
+            "max"
+          ]
+        },
+        {
+          "id": "queue_length",
+          "label_key": "metric.queue-length",
+          "unit": "count",
+          "aggregates": [
+            "mean",
+            "max"
+          ]
+        },
+        {
+          "id": "in_flight",
+          "label_key": "metric.in-flight",
+          "unit": "count",
+          "aggregates": [
+            "mean",
+            "max"
+          ]
+        },
+        {
+          "id": "latency_ms",
+          "label_key": "metric.latency-ms",
+          "unit": "ms",
+          "aggregates": [
+            "mean",
+            "p99"
+          ]
+        }
+      ],
+      "honesty": {
+        "label": "modeled",
+        "evidence": [
+          "V1.service.mmc",
+          "V1.service.mg1",
+          "V1.service.mm1k",
+          "V1.service.erlang-b",
+          "V1.service.lifo"
+        ]
+      }
+    }
+  ],
+  "policies": [],
+  "scenarios": []
+}

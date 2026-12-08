@@ -1,15 +1,16 @@
 # contract
 
-The interface between `sdsim` and `sdlab`: what a lab spec may contain and what a catalog entry must declare. Released as an artifact and vendored into `sdlab/contracts/sim/` (PLAN 5.4). Version 0.1.0 is in preparation (S-010 is the schema and the fixtures; S-010b adds the generated catalog and the release). The sources import the JSON schemas without import attributes, so they run under Vite and Vitest; a plain Node CLI needs them bundled (S-052).
+The interface between `sdsim` and `sdlab`: what a lab spec may contain and what a catalog entry must declare. Released as an artifact and vendored into `sdlab/contracts/sim/` (PLAN 5.4). Version 0.1.0: S-010 is the schema and the fixtures, S-010b adds the generated catalog; the `contract-v0.1.0` tag waits for the owner's go-ahead (a release is an outward action, AGENTS golden rule 9). The sources import the JSON schemas without import attributes, so they run under Vite and Vitest; a plain Node CLI needs them bundled (S-052).
 
 | File | What it is |
 | --- | --- |
 | `lab-spec.schema.json` | JSON Schema (2020-12) for the structure of a lab spec. Hand-written. `additionalProperties: false` on every object except the open maps (node `params`, scenario `params`, predicate `args` of a predicate the schema does not know) |
 | `descriptor.schema.json` | What a component, edge policy or scenario declares about itself: parameters with unit, range and default, metrics, honesty label with evidence or assumption (ADR 0003 #1) |
 | `i18n/id.yaml` | Indonesian strings: UI chrome, labels of components, parameters, metrics, scenarios and policies, honesty badges, node state words, generic mechanism templates. One flat map; a key is a descriptor's `label_key` (S-013) |
+| `catalog.json` | The catalog generated from the curated component descriptors (committed; `npm run catalog` rewrites it, `npm test` checks it). What `sdlab` vendors, with the schemas |
 | `RULES.md` | Which checks are schema, which are validator rules, which need the catalog |
 | `CHANGELOG.md` | Contract changes and what `sdlab` must do |
-| `src/` | The YAML loader (reads YAML the way PyYAML does) and the two validators, used by tests now and by the lab runtime and CLI later |
+| `src/` | The YAML loader (reads YAML the way PyYAML does), the two schema validators, and the catalog functions (`buildCatalog`, `checkCatalog`, `checkSemver`, `checkLabAgainstCatalog`), used by tests now and by the lab runtime and CLI later |
 | `fixtures/valid/caching-basics.yaml` | The real sdlab lab, with `keys` and `skew` under `traffic` (R24) |
 | `fixtures/cases.yaml` | 143 cases: a change to that lab as patch operations plus the expected verdict |
 | `fixtures/descriptors.yaml` | 19 descriptor cases |
@@ -20,7 +21,8 @@ The interface between `sdsim` and `sdlab`: what a lab spec may contain and what 
 ## Checks
 
 ```bash
-npm test                                                   # schema verdicts, descriptors, YAML dialect
+npm test                                                   # schema verdicts, descriptors, YAML dialect, catalog
+npm run catalog                                            # rewrite catalog.json from the curated descriptors
 python contract/scripts/check_against_sdlab.py ../sdlab    # the same cases through sdlab's validate.py (needs PyYAML)
 python contract/scripts/check_i18n_against_sdlab.py ../sdlab  # every label the sdlab lab specs need exists in id.yaml
 python contract/fixtures/dialect/make_expected.py          # regenerate the PyYAML expectations after editing snippets.json

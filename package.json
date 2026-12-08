@@ -15,6 +15,7 @@
     "format": "prettier --check .",
     "typecheck": "npm run typecheck --workspaces --if-present",
     "test": "vitest run",
+    "catalog": "vitest run contract/test/catalog.test.ts -u",
     "test:browser": "playwright test determinism",
     "measure:browser": "playwright test measure --reporter=list",
     "measure:spike-c": "playwright test -c apps/spike-c/playwright.config.ts"

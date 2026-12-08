@@ -1,6 +1,6 @@
 # Contract changelog
 
-## 0.1.0 (in preparation; S-010 schema and fixtures, S-010b catalog and release)
+## 0.1.0 (S-010 schema and fixtures, S-010b catalog; the `contract-v0.1.0` tag waits for the owner's go-ahead)
 
 Not released. The 0.x line may break in a minor (PLAN 9.6). What this version defines:
 
@@ -18,6 +18,8 @@ Not released. The 0.x line may break in a minor (PLAN 9.6). What this version de
 - **Keys for `service` and `api-server`** (S-022): `component.service` (+ `.description`), `param.servers`, `param.service-cv`, `param.queue-limit`, `param.discipline`, `param.downstream` (some with `.description`). Added only; nothing renamed.
 - **Keys for `cache`** (S-024): `param.hit-ms`, `param.coalesce` (both with `.description`). Added only.
 
+- **The catalog** (`catalog.json`, S-010b): the descriptors of `curated` in `packages/components` (client, db, service, api-server, cache), sorted by id, with empty `policies` and `scenarios` lists (scenario injectors come with S-030a, edge policies with S-023b). It is generated: `npm run catalog` rewrites it, `npm test` fails when it differs from the descriptors. Checks: S01 (valid descriptors, unique ids, a changelog entry for the version), L01, S05 (evidence ids are titles of validation tests), S06 (sources exist in the sdlab registry, run when the registry is at hand), S02 (semver guard against the previous release, see `RULES.md`), and for lab specs C03 and C04 on nodes and allowed edits (`checkLabAgainstCatalog`). Metric ids, scenario ids and policy ids of a lab spec are **not** checked yet (S-108, S-030a).
+
 ### What `sdlab` has to do before it vendors 0.1.0 (proposals, PLAN 10.4)
 
 1. Move `keys` and `skew` from the cache node to `traffic` in `caching-basics/lab.yaml` and in content-schema section 5 and the lab template.
@@ -28,4 +30,4 @@ Not released. The 0.x line may break in a minor (PLAN 9.6). What this version de
 
 ### Not enforced by 0.1.0
 
-The move of `keys` and `skew` off the cache node is not enforced: node `params` accept any scalar, so the old form still validates until S-010b generates per-type parameter checks from the descriptors (C04). The metric `node_status` (S-103) is a derived series defined with the descriptors in S-010b, not in this schema.
+The schema alone does not enforce the move of `keys` and `skew` off the cache node (node `params` accept any scalar); the catalog check C04 does: `checkLabAgainstCatalog` refuses `keys` and `skew` on a cache node, and any parameter a component does not declare (`cores`, `index_count`). The metric `node_status` (S-103) is a derived series defined with the descriptors in S-010b, not in this schema.
