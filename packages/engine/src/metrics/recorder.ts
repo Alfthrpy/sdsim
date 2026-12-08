@@ -27,6 +27,8 @@ export interface NodeMetrics {
   readonly throughputRps: number;
   /** MP 4.5 `attempt_error_rate`: failed attempts over attempts completed; NaN if none completed. */
   readonly attemptErrorRate: number;
+  /** MP 4.5 `shed_rate`: attempts refused at the door over attempts that arrived; NaN if none arrived. */
+  readonly shedRate: number;
   /** MP 4.5 `utilization`: busy slots over total slots (time-average). */
   readonly utilization: number;
   readonly queueLengthMean: number;
@@ -132,6 +134,18 @@ export class NodeProbe {
     this.inFlight.set(t, --this.#open);
   }
 
+  /**
+   * An attempt arrived and was refused at the door (a full queue): it counts as arrived, completed, failed and
+   * rejected, and it was never inside the node, so `inFlight` (and its max) is not touched and no latency is
+   * recorded. Use this instead of `arrive` followed by `finish(.., "rejected")` for a refusal at the door.
+   */
+  shed(t: number): void {
+    this.arrivals.add(t);
+    this.completed.add(t);
+    this.rejected.add(t);
+    this.#left++;
+  }
+
   /** The metrics of the whole buckets of [from, to). */
   metrics(from: number, to: number): NodeMetrics {
     const done = this.completed.sum(from, to);
@@ -141,6 +155,10 @@ export class NodeProbe {
       arrivalsRps: rate(this.arrivals, from, to, this.#buckets),
       throughputRps: rate(this.completed, from, to, this.#buckets),
       attemptErrorRate: done === 0 ? Number.NaN : failed / done,
+      shedRate:
+        this.arrivals.sum(from, to) === 0
+          ? Number.NaN
+          : this.rejected.sum(from, to) / this.arrivals.sum(from, to),
       utilization: this.busy.mean(from, to) / this.slots,
       queueLengthMean: this.queueLength.mean(from, to),
       queueLengthMax: this.queueLength.max(from, to),

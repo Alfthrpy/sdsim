@@ -82,7 +82,9 @@ function drive(kernel: Kernel, process: Process, link: Link | undefined): void {
           );
           return;
         case "callMany": {
-          const { nodes, request, need } = command;
+          const { request, need } = command;
+          // A snapshot: a node list that grows while a fan-out is in flight must not change its size.
+          const nodes = [...command.nodes];
           if (nodes.length < 1 || !Number.isInteger(need) || need < 1 || need > nodes.length) {
             throw new SimInvariantError(
               `callMany needs 1 <= need <= nodes, got ${need} of ${nodes.length}`,

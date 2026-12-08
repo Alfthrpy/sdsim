@@ -1,6 +1,6 @@
 # Model: `service` and `api-server`
 
-Status: S-022. Honesty label: **modeled** for the queueing structure (evidence below), **illustrative** for every number a learner types in (service times, thread counts): a real server's service time is not exponential and its threads do not share one perfect line.
+Status: S-022. Honesty label: **modeled** for the queueing structure the oracle tests check (evidence below), **illustrative** for every number a learner types in (service times, thread counts). The label does **not** cover a thread blocked on a finite downstream pool, nor one shared line for all instances (S-107 checks the first and decides the second). Choices that depart from the PLAN row are in ADR 0006.
 
 Both components are one mechanism (`packages/components/src/server.ts`, `serverBehavior`) with two descriptors. `service` is the leaf version (it does its own work and answers `ok`; the database and any other plain server build on it). `api-server` is the same server with `instances x threads` slots that also calls its downstream edges.
 
@@ -16,8 +16,8 @@ The node never times a request out. A client timeout does not cancel work alread
 
 ## Downstream (`downstream`, api-server only)
 
-- `until-answer` (default, ADR 0003 #4): call the edges in the order they were added. A reply of `miss` means "not here, ask the next edge" (a cache that does not have the key); the first reply that is not `miss` ends the walk: `ok` makes the request `ok`, anything else makes it `error`. If every edge misses, the request is `error`. There is no fallback after a failure: retrying and falling back are policies on an edge, not behavior of the node.
-- `fan-out`: call all edges at once and wait for all of them. The request is `ok` only if every branch answered `ok`. Branches still running are not cancelled.
+- `until-answer` (default, ADR 0003 #4): call the edges in the order they were added. A reply of `miss` (ADR 0006) means "not here, ask the next edge" (a cache that does not have the key); the first reply that is not `miss` ends the walk: `ok` makes the request `ok`, anything else makes it `error`. If every edge misses, the request is `error`. There is no fallback after a failure: retrying and falling back are policies on an edge, not behavior of the node (S-023b defines how a policy wraps the call). So with the default, a downstream that fails or sheds makes the request fail; whether a failing cache answers `miss` instead is decided with the cache (S-024).
+- `fan-out`: call all edges at once and wait for all of them (there is no "first r of n" option yet). The request is `ok` only if every branch answered `ok`; a `miss` counts as not ok. Branches still running are not cancelled.
 
 ## Parameters
 
@@ -28,29 +28,29 @@ The node never times a request out. A client timeout does not cancel work alread
 | `threads` | api-server | 1 to 1024 | 16 | per instance |
 | `service_ms` | both | 0.01 to 100000 | 10 | mean of the service time |
 | `service_cv` | both | 0.2 to 5 | 1 | 1 is exponential |
-| `queue_limit` | both | 0 to 100000 | 100000 | requests that may wait; 0 means none; the default is "unbounded" for any lab that fits a phone |
+| `queue_limit` | both | 0 to 100000 | 100000 | requests that may wait; 0 means none; it is also the concurrency limit (slots + `queue_limit` requests inside the node at most, ADR 0006). The default is also the maximum, so there is no truly unbounded queue: a run that grows a line to 100000 starts shedding there |
 | `discipline` | both | fifo, lifo | fifo | |
 | `downstream` | api-server | until-answer, fan-out | until-answer | |
 
-There is no separate concurrency-limit parameter: a limit on requests inside the node is `slots + queue_limit`, so `queue_limit` already is that knob (M/M/1/K with K = 1 + `queue_limit`).
+There is no separate concurrency-limit parameter: a limit on requests inside the node is `slots + queue_limit`, so `queue_limit` already is that knob (M/M/1/K with K = 1 + `queue_limit`; M/M/c/K with K = c + `queue_limit`).
 
 ## Choices that the numbers depend on
 
 - **One line for all instances.** `instances x threads` slots share one queue, as if a load balancer sent each request to the instance that is free. A real balancer that spreads blindly (round robin, random) gives a longer wait at the same load. Illustrative.
-- **Service time.** Built from exponential draws only (`meanCvSampler`): exponential at cv 1, an Erlang mixture below 1, a two-phase hyperexponential above 1. It matches the mean and the cv exactly, nothing more, so the Pollaczek-Khinchine mean is exact and the tail is not that of any particular real distribution. Deterministic service (M/D/1) is not reachable: the smallest cv is 0.2.
+- **Service time.** Built from exponential draws only (`meanCvSampler`): exponential at cv 1, an Erlang mixture below 1, a two-phase hyperexponential above 1. It matches the mean and the cv exactly, nothing more, so the Pollaczek-Khinchine mean is exact and the tail is not that of any particular real distribution. Deterministic service (M/D/1) is not reachable: the smallest cv is 0.2. **The tail (p99) of a node with `service_cv` other than 1 is illustrative**: it depends on this construction, so a lab that changes the cv should target the mean, utilization or goodput.
 - **Time unit.** Simulated seconds inside; parameters in ms are converted in one place.
-- **What is recorded** (through the run's recorder, `recorder.node(id, slots)`): arrivals, completions, errors, rejected, `busy`, `queue_length`, `in_flight`, latency. Not recorded yet: `queue_age` (the age of the oldest waiter grows between events, so it needs a defined sampling rule; ticket S-106), and CPU or memory (not modeled).
+- **What is recorded** (through the run's recorder, `recorder.node(id, slots)`): arrivals, completions, errors, rejected, `busy`, `queue_length`, `in_flight`, latency. A request refused at the door is recorded with `NodeProbe.shed`, so `in_flight` never exceeds `slots + queue_limit`. Note `throughput_rps` counts every attempt that left the node, rejected ones included (MP 4.5: attempts completed, useful or not); a node that sheds most of its load still shows high throughput, so read `shed_rate` and goodput (the client's view) next to it. Not recorded yet: `queue_age` (the age of the oldest waiter grows between events, so it needs a defined sampling rule; ticket S-106), and CPU or memory (not modeled).
 - **Leaks.** The slots come from `NodeEnv.pool`, so a drained run that left a slot held shows up in `Network.leaks()`.
 
 ## Evidence (`packages/components/test/oracles.test.ts`)
 
-Each descriptor cites ids that are the titles of `describe` blocks there, and `descriptors.test.ts` checks that they exist. Seeds 1 to 10, 30000 requests each, the first 3000 discarded; pooled mean within 2% (PLAN 9.1 allows 5%), each seed within 5% or 10% as noted in the test.
+Each descriptor cites ids that are the titles of `describe` blocks there, and `descriptors.test.ts` checks that they exist (not that the block fits the claim: reviewers do). The rows `V1.service.*` and `V1.api-server.mmc` and `.sync-holding` are queueing oracles with a closed form; `V1.api-server.until-answer`, `.fan-out` (apart from the `H_k` mean) and `V1.service.lifo` check structure and ordering, which is what they claim. The tail of a service time with cv other than 1 has no test. Seeds 1 to 10, 30000 requests each, the first 3000 discarded; pooled mean within 2% (PLAN 9.1 allows 5%), each seed within 5% or 10% as noted in the test.
 
 | Evidence id | Oracle |
 | --- | --- |
-| `V1.service.mmc` | M/M/1 mean and p99 (`ln(100) / (mu - lambda)`), M/M/4 mean (Erlang C); the node's own utilization, mean queue length and Little's law |
+| `V1.service.mmc` | M/M/1 mean and p99 (`ln(100) / (mu - lambda)`), M/M/4 mean (Erlang C); the node's own utilization and mean queue length. (Little's law on the node is checked in the same block as a sanity check of the recorder, V2, not as evidence for the label) |
 | `V1.service.mg1` | Pollaczek-Khinchine for cv 0.5, 1 and 2 (cv 2 allows 3% pooled and 20% per seed: the mean of one seed is noisy at that tail) |
-| `V1.service.mm1k` | Share of arrivals rejected with a bounded line: `(1 - rho) rho^K / (1 - rho^(K+1))`, within 3% |
+| `V1.service.mm1k` | Share of arrivals rejected with a bounded line: M/M/1/K, `(1 - rho) rho^K / (1 - rho^(K+1))`, and M/M/2/5 (c = 2, `queue_limit` 3), within 3%; in-flight never above `slots + queue_limit` |
 | `V1.service.erlang-b` | `queue_limit` 0: blocking is Erlang B, within 3% |
 | `V1.service.lifo` | LIFO keeps the M/M/1 mean and has a clearly longer p99 than FIFO |
 | `V1.api-server.mmc` | 2 instances x 2 threads behave as one M/M/4 |

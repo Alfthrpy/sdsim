@@ -5,7 +5,7 @@ milestone: S2
 type: engine
 owner: agent
 review: agent
-status: in-progress
+status: done
 priority: high
 depends_on: [S-020, S-015]
 estimate: 2
@@ -26,9 +26,9 @@ Slots, gamma service, queue bound, FIFO/LIFO, concurrency limit, fan-out; sync-c
 
 ## Done criteria
 
-- [ ] The PLAN row's outputs exist and behave as described above
-- [ ] Definition of done in `docs/PLAN.md` section 9.7 is met
-- [ ] `python scripts/validate.py` passes
+- [x] The PLAN row's outputs exist and behave as described above
+- [x] Definition of done in `docs/PLAN.md` section 9.7 is met
+- [x] `python scripts/validate.py` passes
 
 ## Notes
 
@@ -56,4 +56,11 @@ Slots, gamma service, queue bound, FIFO/LIFO, concurrency limit, fan-out; sync-c
 
 **Not covered**: threads blocked on a finite downstream pool (no closed form; needs the Ciw cross-check, V3) and deterministic service (the smallest cv is 0.2).
 
-New ticket: S-106 (`queue_age`).
+**Reviews** (independent subagents, both "pass with minor fixes"; all findings applied or ticketed):
+
+- Fixed: a request refused at the door no longer raises `in_flight` (new `NodeProbe.shed`; the max stayed 1 too high); `callMany` snapshots its node list; `api.md` rows (`Outcome`, `LogType`, queue_age pointer, `Network` recorder argument); the pool `release` comment; descriptors now expose `attempt_error_rate` and `shed_rate` (new `NodeMetrics.shedRate`); `throughput_rps` caveat (rejected attempts count) in the model doc; lint bans importing `Pool` and `Station` in components (pools come from `env.pool`, so `Network.leaks()` sees them); Little's law no longer cited as evidence; extra tests: M/M/2/5 blocking, in-flight cap, rejected-downstream and miss-in-fan-out outcomes, no-edge api-server, LIFO with a bounded queue, LIFO and FIFO queues past 3000 waiters, a stuck downstream visible in `leaks()`, a pinned golden hash for a components run, the sampler at cv 0.2 and 1/sqrt(5), late `callMany` replies and a growing node list.
+- Recorded: ADR 0006 (two-moment service time instead of gamma, so the p99 at cv other than 1 is illustrative; `queue_limit` is the concurrency limit; `miss`; open points for S-024 and S-023b); PLAN row and lab-matrix wording updated.
+- Ticketed: S-106 (`queue_age`); S-107 (finite-pool blocking check against an exact solution, and the label for instance balancing). Until S-107, labs that rely on threads blocked on a finite pool should carry an assumption id.
+- Not done, by choice: no cv 3 or 5 oracle (the single-seed noise at heavy tails makes the bar a tuning knob; the sampler's moments are checked directly and the tail is declared illustrative); no `first r of n` fan-out (add a ticket if `percentiles-tail-latency` keeps its lab); enum values and `param.servers`/`param.discipline` have no description keys (UI ticket).
+
+New tickets: S-106 (`queue_age`), S-107 (honesty checks).

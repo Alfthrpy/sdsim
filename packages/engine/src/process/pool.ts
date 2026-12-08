@@ -61,7 +61,7 @@ export class Pool {
   }
 
   /**
-   * Free a slot; the next waiter gets it at the same simulated time, in FIFO order.
+   * Free a slot; the next waiter (the longest waiting, or the latest in a LIFO pool) gets it at the same simulated time.
    * Contract: a process must release exactly once per granted acquire, before its `reply` (the reply ends
    * the generator, so nothing after it runs), also when it ends early; a slot that is never released
    * is leaked silently, so a drained run should end with `busy === 0`. The pool does not know which

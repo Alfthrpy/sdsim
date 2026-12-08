@@ -100,6 +100,27 @@ describe("V1.service.mm1k", () => {
   });
 });
 
+describe("V1.service.mm1k (several servers)", () => {
+  test("M/M/2/5 (2 servers, queue_limit 3, lambda 3): blocking is P_5 of the birth-death chain", () => {
+    // states 0..5 with weights a^n / n! up to 2, then (a^2 / 2) (a / 2)^(n - 2), a = 3
+    const a = 3;
+    const weights = [1, a, (a * a) / 2];
+    for (let n = 3; n <= 5; n++) weights.push(((weights[n - 1] as number) * a) / 2);
+    const want = (weights[5] as number) / weights.reduce((x, y) => x + y, 0);
+    const m = measure({
+      lambda: a,
+      nodes: [
+        { id: "s", type: "service", params: { servers: 2, service_ms: 1000, queue_limit: 3 } },
+      ],
+      target: "s",
+    });
+    const share = (m.rejected["s"] as number) / (m.arrivals["s"] as number);
+    expect(relErr(share, want)).toBeLessThan(0.03);
+    // a refusal at the door is never counted as inside the node
+    expect(m.probes.get("s")?.inFlight.max(0, Math.ceil(m.endTime) + 1)).toBeLessThanOrEqual(5);
+  });
+});
+
 describe("V1.service.erlang-b", () => {
   test("M/M/c/c (no waiting room): blocking is the Erlang B formula", () => {
     const servers = 5;

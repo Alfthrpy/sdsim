@@ -42,13 +42,13 @@ export function serverBehavior(env: NodeEnv, options: ServerOptions): Behavior {
 
   return function* (request) {
     const arrived = kernel.now;
-    probe.arrive(arrived);
     const mustWait = pool.busy >= pool.capacity;
     if (mustWait && pool.waiting >= options.queueLimit) {
-      probe.finish(arrived, 0, "rejected");
+      probe.shed(arrived); // arrives and is refused in one step: never in flight
       yield reply("rejected");
       return;
     }
+    probe.arrive(arrived);
     // The state the pool will be in once the runtime has processed the acquire below.
     probe.busy.set(arrived, pool.busy + (mustWait ? 0 : 1));
     probe.queueLength.set(arrived, pool.waiting + (mustWait ? 1 : 0));

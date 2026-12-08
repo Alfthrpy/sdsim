@@ -114,6 +114,27 @@ describe("callMany", () => {
     expect(finished).toBe(1);
   });
 
+  test("a node list that grows while the fan-out is out does not change what it waits for", () => {
+    const k = new Kernel();
+    const nodes = [answerAfter(0, 1, "error")];
+    const seen: Array<[number, Outcome]> = [];
+    spawn(
+      k,
+      (function* (): Process {
+        const outcome: Outcome = yield callMany(nodes, req(1), 1);
+        seen.push([k.now, outcome]);
+      })(),
+    );
+    k.schedule(0.5, () => nodes.push(answerAfter(1, 1, "ok"))); // an edge added mid-run
+    k.run();
+    expect(seen).toEqual([[1, "error"]]);
+  });
+
+  test("replies that come after the wait ended, failures included, resume nothing twice", () => {
+    const nodes = [answerAfter(0, 1, "ok"), answerAfter(1, 2, "error"), answerAfter(2, 3, "ok")];
+    expect(run(nodes, 1)).toEqual([[1, "ok"]]);
+  });
+
   test("a bad need is an invariant error", () => {
     expect(() => run([answerAfter(0, 1, "ok")], 2)).toThrow(/need/);
     expect(() => run([answerAfter(0, 1, "ok")], 0)).toThrow(/need/);
@@ -158,11 +179,14 @@ describe("meanCvSampler", () => {
     return { mean: m, cv: Math.sqrt(sumSq / n - m * m) / m };
   };
 
-  test.each([0.35, 0.5, 0.7, 1, 1.5, 2, 3])("matches mean 0.2 and cv %f within 2%", (cv) => {
-    const got = moments(0.2, cv);
-    expect(Math.abs(got.mean - 0.2) / 0.2).toBeLessThan(0.02);
-    expect(Math.abs(got.cv - cv) / cv).toBeLessThan(0.03);
-  });
+  test.each([0.2, 0.4472135955, 0.5, 0.7, 1, 1.5, 2, 3])(
+    "matches mean 0.2 and cv %f within 2%",
+    (cv) => {
+      const got = moments(0.2, cv);
+      expect(Math.abs(got.mean - 0.2) / 0.2).toBeLessThan(0.02);
+      expect(Math.abs(got.cv - cv) / cv).toBeLessThan(0.03);
+    },
+  );
 
   test("refuses nonsense", () => {
     const rng = stream(1, "x", "y");

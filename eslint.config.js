@@ -84,6 +84,26 @@ export default tseslint.config(
     },
   },
   {
+    // A pool made with `new Pool` or `Station` is invisible to `Network.leaks()`: a slot that is never
+    // released would go unnoticed. Components get their pools from `env.pool(...)`.
+    files: ["packages/components/src/**"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          paths: [
+            {
+              name: "@sdsim/engine",
+              importNames: ["Pool", "Station"],
+              allowTypeImports: true,
+              message: "Create pools with env.pool(...) so that Network.leaks() sees them.",
+            },
+          ],
+        },
+      ],
+    },
+  },
+  {
     // Sandbox may use public entry points only (ADR 0003 #8): no deep imports into package sources.
     files: ["sandbox/**"],
     rules: {

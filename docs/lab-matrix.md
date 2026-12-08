@@ -52,7 +52,7 @@ Differences from the master plan's 16 (L01 to L16): L03 (`percentiles`) and L06 
 | 6 | `timeouts` | L13 | 2/3 | modeled | `client` timeout and retries, `api-server` threads, `external-dependency`; `slow-dependency`, `dependency-errors` | S-023b, S-028, S-030b | owner | **Keep**, narrowed |
 | 6 | `retry-backoff-jitter` | L13 | 2/3 | modeled | `client` retries, backoff, jitter, budget, `external-dependency`; `dependency-errors`; `amplification` | S-023b, S-028, S-030b [S-042] | owner | **Keep**, narrowed |
 | 6 | `circuit-breaker` | L14 | 1/2 | modeled | breaker policy, `external-dependency`; `slow-dependency`; `breaker_open_time` | S-029, S-028, S-030b | owner | **Keep**, narrowed |
-| 6 | `load-shedding` | L15 | 1/3 | modeled | `api-server` concurrency limit and queue bound, `rate-limiter`; `traffic-spike`; `goodput_rps`, `shed_rate` | S-028, S-030a | owner | **Keep**, narrowed, thin |
+| 6 | `load-shedding` | L15 | 1/3 | modeled | `api-server` queue bound (`queue_limit`; there is no separate concurrency limit, ADR 0006), `rate-limiter`; `traffic-spike`; `goodput_rps`, `shed_rate` | S-028, S-030a | owner | **Keep**, narrowed, thin |
 | 6 | `cascading-failure` | L16 | 1/3 | **conditional**: modeled only if V4(a) passes (S-041); otherwise illustrative | `api-server` pools, `external-dependency`; `slow-dependency`, `traffic-spike`; `amplification` | S-023b, S-028, S-030b [S-041] | owner | **Keep**, narrowed |
 
 ### 2.1 Evidence behind each planned label
