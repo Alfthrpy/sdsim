@@ -13,9 +13,10 @@ import { zipfProbability } from "../src/rng/zipf.ts";
 import { resolveTraffic } from "../src/registry/traffic.ts";
 
 describe("deterministicExp and inversePower", () => {
-  test("agree with Math.exp and Math.pow to 1e-13 relative over the range the sampler uses", () => {
-    for (let y = -60; y <= 0; y += 0.37) {
-      expect(Math.abs(deterministicExp(y) - Math.exp(y)) / Math.exp(y)).toBeLessThan(1e-13);
+  test("agree with Math.exp (1e-14 for |y| <= 42, 1e-13 down to -700) and Math.pow (1e-13)", () => {
+    for (let y = -700; y <= 0; y += 0.37) {
+      const bound = y >= -42 ? 1e-14 : 1e-13; // the Zipf range is |y| <= 42
+      expect(Math.abs(deterministicExp(y) - Math.exp(y)) / Math.exp(y)).toBeLessThan(bound);
     }
     for (const s of [0.1, 0.5, 1, 1.2, 2, 3]) {
       for (const k of [1, 2, 3, 10, 999, 1_000_000]) {
@@ -92,7 +93,8 @@ describe("resolveTraffic and Network.traffic", () => {
       resolveTraffic({
         schedule: [
           { at_s: 5, rate: 1 },
-          { at_s: 5, rate: -1 },
+          { at_s: 3, rate: -1 },
+          { at_s: 4000, rate: 600 },
         ],
         read_share: 2,
         keys: 0,
@@ -104,11 +106,26 @@ describe("resolveTraffic and Network.traffic", () => {
       expect((error as RegistryError).problems.map((p) => p.path)).toEqual([
         "traffic.schedule[1].at_s",
         "traffic.schedule[1].rate",
+        "traffic.schedule[2].at_s",
+        "traffic.schedule[2].rate",
         "traffic.read_share",
         "traffic.keys",
         "traffic.skew",
       ]);
     }
+  });
+
+  test("steps at the same time are allowed (the last one wins), a malformed step is a RegistryError", () => {
+    expect(() =>
+      resolveTraffic({
+        schedule: [
+          { at_s: 0, rate: 5 },
+          { at_s: 0, rate: 1 },
+        ],
+      }),
+    ).not.toThrow();
+    expect(() => resolveTraffic({ schedule: [null as never] })).toThrow(RegistryError);
+    expect(() => resolveTraffic({ schedule: "x" as never })).toThrow(RegistryError);
   });
 
   test("a component sees the resolved traffic of its network, and the default is no arrivals", () => {

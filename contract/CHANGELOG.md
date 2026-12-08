@@ -23,6 +23,7 @@ Not released. The 0.x line may break in a minor (PLAN 9.6). What this version de
 2. Accept `case` and `play` in its validator (it rejects them as unknown fields today).
 3. Tighten what the schema already checks and sdlab does not, or sdlab will fail the specs it accepts today once it vendors the schema: unknown fields in `topology`, edge mappings, `traffic`, schedule items and edits; node parameter value types; `traffic.keys` and `traffic.skew`; upper bounds; negative times; the shape of node types, concept ids and metric ids; palette items; predicate arguments; an empty `scenarios` list in tune mode and an empty `allowed_edits` list in build mode; `targets` that is not a list. The list is the `differs` cases in `contract/fixtures/cases.yaml`; `python contract/scripts/check_against_sdlab.py ../sdlab` prints it.
 4. Quote words that YAML 1.1 reads as booleans if they are meant as text (`no`, `on`, `y`).
+5. `traffic.schedule` is a list of **steps**: from `at_s` the rate is `rate` until the next entry (the engine does not interpolate, S-023a). A lab that wants a ramp writes several steps. Entries with the same `at_s` are allowed and the last one wins. Defaults when `traffic` omits a field: `read_share` 1, `keys` 1000, `skew` 0.
 
 ### Not enforced by 0.1.0
 

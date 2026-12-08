@@ -22,34 +22,56 @@ export interface ResolvedTraffic {
   readonly skew: number;
 }
 
-export const NO_TRAFFIC: ResolvedTraffic = { schedule: [], readShare: 1, keys: 1000, skew: 0 };
+export const NO_TRAFFIC: ResolvedTraffic = Object.freeze({
+  schedule: Object.freeze([]),
+  readShare: 1,
+  keys: 1000,
+  skew: 0,
+});
 
-/** Fill defaults and check ranges (rule C04); the schema checks the same, this guards a caller that skipped it. */
+/** The contract limits (`contract/RULES.md`): a rate of at most 500 per second, a step time of at most 3600 s. */
+const MAX_RATE = 500;
+const MAX_STEP_S = 3600;
+
+/**
+ * Fill defaults and check ranges, as the lab spec schema does, so a caller that skipped the schema gets a
+ * `RegistryError` and not a crash: C04 for a value out of range, C13 for steps out of order. Steps with the
+ * same time are allowed (the last one wins), as the contract allows them.
+ */
 export function resolveTraffic(traffic: Traffic): ResolvedTraffic {
   const problems: Problem[] = [];
-  const bad = (path: string, message: string): number =>
-    problems.push({ rule: "C04", path, message });
+  const add = (rule: string, path: string, message: string): void => {
+    problems.push({ rule, path, message });
+  };
   const schedule = traffic.schedule;
-  if (!Array.isArray(schedule)) bad("traffic.schedule", "must be a list");
+  const steps: Array<{ at_s: number; rate: number }> = [];
+  if (!Array.isArray(schedule)) add("C04", "traffic.schedule", "must be a list");
   else {
-    let last = -1;
+    let last = 0;
     schedule.forEach((step, i) => {
-      if (!(step.at_s >= 0) || !Number.isFinite(step.at_s))
-        bad(`traffic.schedule[${i}].at_s`, "must be a number of seconds, 0 or more");
-      else if (step.at_s <= last)
-        bad(`traffic.schedule[${i}].at_s`, "steps must be in increasing time order");
+      const at = `traffic.schedule[${i}]`;
+      if (typeof step !== "object" || step === null) {
+        add("C04", at, "must be an object with at_s and rate");
+        return;
+      }
+      if (!Number.isFinite(step.at_s) || step.at_s < 0 || step.at_s > MAX_STEP_S)
+        add("C04", `${at}.at_s`, `must be a time from 0 to ${MAX_STEP_S} seconds`);
+      else if (step.at_s < last) add("C13", `${at}.at_s`, "steps must be sorted by time");
       else last = step.at_s;
-      if (!(step.rate >= 0) || !Number.isFinite(step.rate))
-        bad(`traffic.schedule[${i}].rate`, "must be 0 or more");
+      if (!Number.isFinite(step.rate) || step.rate < 0 || step.rate > MAX_RATE)
+        add("C04", `${at}.rate`, `must be from 0 to ${MAX_RATE} requests per second`);
+      steps.push({ at_s: step.at_s, rate: step.rate });
     });
   }
   const readShare = traffic.read_share ?? 1;
-  if (!(readShare >= 0 && readShare <= 1)) bad("traffic.read_share", "must be between 0 and 1");
+  if (!(readShare >= 0 && readShare <= 1))
+    add("C04", "traffic.read_share", "must be between 0 and 1");
   const keys = traffic.keys ?? 1000;
   if (!Number.isInteger(keys) || keys < 1 || keys > MAX_KEYS)
-    bad("traffic.keys", `must be an integer from 1 to ${MAX_KEYS}`);
+    add("C04", "traffic.keys", `must be an integer from 1 to ${MAX_KEYS}`);
   const skew = traffic.skew ?? 0;
-  if (!(skew >= 0 && skew <= MAX_SKEW)) bad("traffic.skew", `must be between 0 and ${MAX_SKEW}`);
+  if (!(skew >= 0 && skew <= MAX_SKEW))
+    add("C04", "traffic.skew", `must be between 0 and ${MAX_SKEW}`);
   if (problems.length > 0) throw new RegistryError("traffic", problems);
-  return { schedule: schedule.map((s) => ({ at_s: s.at_s, rate: s.rate })), readShare, keys, skew };
+  return Object.freeze({ schedule: Object.freeze(steps), readShare, keys, skew });
 }

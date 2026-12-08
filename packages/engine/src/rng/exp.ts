@@ -5,7 +5,7 @@ const LN2 = 0.6931471805599453;
 /**
  * Natural exponential for -700 <= y <= 0, using only +, -, * and / (and exact halvings), so it gives the
  * same bits in Node and in Chromium (`Math.exp` and `Math.pow` are not specified to the last bit; the same
- * reason as `deterministicLog`). Accuracy about 1e-15 relative. Needed for Zipf weights `k^-s`.
+ * reason as `deterministicLog`). Relative error below 1e-14 for |y| <= 42 (the Zipf range) and below 1e-13 down to -700. Needed for Zipf weights `k^-s`.
  */
 export function deterministicExp(y: number): number {
   if (!(y >= -700 && y <= 0))

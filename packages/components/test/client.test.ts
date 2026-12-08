@@ -1,5 +1,6 @@
 import { describe, expect, test, vi } from "vitest";
 import {
+  hold,
   Kernel,
   Network,
   Registry,
@@ -9,7 +10,7 @@ import {
   type Traffic,
 } from "@sdsim/engine";
 import { apiServer, client, service } from "../src/index.ts";
-import { missNode, relErr } from "./harness.ts";
+import { answers as answersModule, missNode, relErr } from "./harness.ts";
 
 vi.setConfig({ testTimeout: 60_000 });
 
@@ -120,6 +121,25 @@ describe("V1.client.schedule", () => {
     expect(relErr(mean[1] as number, 2000)).toBeLessThan(0.02);
     expect(relErr(mean[2] as number, 8000)).toBeLessThan(0.02);
     expect(mean[3]).toBe(0);
+  });
+
+  test("a low rate does not delay the first arrival after a step up: the gap is redrawn at the step", () => {
+    // 0.05 rps then 200 rps at t = 100: a gap drawn at the old rate would carry about 20 s across the step
+    let inWindow = 0;
+    for (const seed of SEEDS) {
+      const { network } = run({
+        traffic: {
+          schedule: [
+            { at_s: 0, rate: 0.05 },
+            { at_s: 100, rate: 200 },
+          ],
+        },
+        seed,
+        until: 102,
+      });
+      inWindow += network.recorder.logical.offered.sum(100, 102);
+    }
+    expect(relErr(inWindow / SEEDS.length, 400)).toBeLessThan(0.03);
   });
 
   test("a step at time 0 starts at once, and a rate that stays on goes on until the run ends", () => {
@@ -252,6 +272,21 @@ describe("V1.client.timeout-censoring", () => {
     expect(relErr(metrics?.errorRate ?? 0, Math.exp(-1))).toBeLessThan(0.05);
   });
 
+  test("the mean logical latency is E[min(W, T)] and the mean number in flight is lambda times it", () => {
+    const want = (1 - Math.exp(-1)) / 0.5; // 1.264 s
+    let sum = 0;
+    let count = 0;
+    let inFlight = 0;
+    for (const r of results) {
+      const l = r.network.recorder.logical;
+      sum += l.latency.sum;
+      count += l.latency.count;
+      inFlight += l.inFlight.mean(1000, 19_000);
+    }
+    expect(relErr(sum / count, want)).toBeLessThan(0.02);
+    expect(relErr(inFlight / results.length, 0.5 * want)).toBeLessThan(0.03);
+  });
+
   test("a timed-out request counts at its deadline: p99 is the timeout, p50 is the median of W", () => {
     const m = results[0]?.network.recorder.logical.metrics(1000, 19_000);
     expect(relErr(m?.latencyP99 ?? 0, 2)).toBeLessThan(0.02);
@@ -266,6 +301,98 @@ describe("V1.client.timeout-censoring", () => {
     expect(
       relErr(r.network.recorder.node("s").metrics(1000, 19_000).utilization, 0.5),
     ).toBeLessThan(0.05);
+  });
+});
+
+describe("what the latency alone does not tell", () => {
+  const withTimeout = (timeout_ms: number) =>
+    run({
+      traffic: { schedule: [{ at_s: 0, rate: 0.5 }] },
+      seed: 2,
+      until: 10_000,
+      nodes: [{ id: "s", type: "service", params: { service_ms: 1000 } }],
+      edges: [["users", "s"]],
+      clientParams: { timeout_ms },
+    }).network.recorder.logical.metrics(500, 9500);
+
+  test("a shorter timeout lowers p99 (it is capped at the timeout) and raises the error rate", () => {
+    const long = withTimeout(2000);
+    const short = withTimeout(100);
+    expect(short.latencyP99).toBeLessThan(long.latencyP99 / 10);
+    expect(short.errorRate).toBeGreaterThan(long.errorRate + 0.3);
+  });
+
+  test("a request shed at the door ends at once and enters the logical latency near 0 s (MP 4.5: all logical requests)", () => {
+    const { network } = run({
+      traffic: { schedule: [{ at_s: 0, rate: 30 }] },
+      seed: 1,
+      until: 300,
+      nodes: [{ id: "s", type: "service", params: { service_ms: 1000, queue_limit: 5 } }],
+      edges: [["users", "s"]],
+    });
+    const l = network.recorder.logical;
+    const m = l.metrics(10, 290);
+    expect(m.errorRate).toBeGreaterThan(0.9);
+    expect(m.latencyP50).toBeLessThan(0.01); // most requests were refused at once
+    // the node's own latency leaves refused attempts out, so it is not near 0
+    expect(network.recorder.node("s").metrics(10, 290).latencyP50).toBeGreaterThan(1);
+    expect(l.shed.total).toBe(network.recorder.node("s").rejected.total);
+  });
+});
+
+describe("outcomes the client sees", () => {
+  const failing = (outcome: "error" | "miss"): Run => {
+    const registry = new Registry();
+    registry.register(client);
+    registry.register(answersModule("answers", outcome));
+    const kernel = new Kernel();
+    const network = new Network(kernel, registry, 1, {
+      traffic: { schedule: [{ at_s: 0, rate: 20 }] },
+    });
+    network.add("users", "client");
+    network.add("a", "answers");
+    network.connect("users", "a");
+    kernel.run({ untilTime: 100 });
+    return { network, kernel, seen: [] };
+  };
+
+  test.each(["error", "miss"] as const)(
+    "a %s is a failure, not a shed and not goodput",
+    (outcome) => {
+      const l = failing(outcome).network.recorder.logical;
+      expect(l.offered.total).toBeGreaterThan(1500);
+      expect(l.goodput.total).toBe(0);
+      expect(l.shed.total).toBe(0);
+      expect(l.failed.total).toBeGreaterThan(1500);
+    },
+  );
+});
+
+describe("the deadline is a hard edge", () => {
+  test("an answer at exactly the timeout is late: every request ends at its deadline", () => {
+    const slowExact: ComponentModule = {
+      descriptor: { ...missNode.descriptor, id: "slow-exact" },
+      create: () =>
+        function* () {
+          yield hold(2);
+          yield reply("ok");
+        },
+    };
+    const registry = new Registry();
+    registry.register(client);
+    registry.register(slowExact);
+    const kernel = new Kernel();
+    const network = new Network(kernel, registry, 1, {
+      traffic: { schedule: [{ at_s: 0, rate: 20 }] },
+    });
+    network.add("users", "client", { timeout_ms: 2000 });
+    network.add("s", "slow-exact");
+    network.connect("users", "s");
+    kernel.run({ untilTime: 100 });
+    const l = network.recorder.logical;
+    expect(l.goodput.total).toBe(0);
+    expect(l.failed.total).toBeGreaterThan(1500);
+    expect(l.latency.quantile(0.5, 0, 100)).toBeCloseTo(2, 1);
   });
 });
 
