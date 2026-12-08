@@ -1,4 +1,7 @@
+import { deterministicExp, inversePower } from "../src/rng/exp.ts";
 import { deterministicLog } from "../src/rng/log.ts";
+import { stream } from "../src/rng/streams.ts";
+import { zipfSampler } from "../src/rng/zipf.ts";
 import type { MMcConfig } from "../src/index.ts";
 import type { FromWorker, Harness, RunResult, Snapshot, Style, ToWorker } from "./protocol.ts";
 
@@ -82,5 +85,19 @@ function snapshotBench(
 }
 
 const logOutputs = (inputs: number[]): number[] => inputs.map((x) => deterministicLog(x));
-const harness: Harness = { runInWorker, grade, snapshotBench, logOutputs };
+const expOutputs = (inputs: number[]): number[] => inputs.map((y) => deterministicExp(y));
+const powerOutputs = (ks: number[], s: number): number[] => ks.map((k) => inversePower(k, s));
+const zipfKeys = (keys: number, skew: number, seed: number, n: number): number[] => {
+  const draw = zipfSampler(keys, skew, stream(seed, "client", "keys"));
+  return Array.from({ length: n }, draw);
+};
+const harness: Harness = {
+  runInWorker,
+  grade,
+  snapshotBench,
+  logOutputs,
+  expOutputs,
+  powerOutputs,
+  zipfKeys,
+};
 Object.assign(window, { sdsim: harness });

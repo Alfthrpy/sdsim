@@ -471,6 +471,7 @@
           "maximum": 3
         },
         "schedule": {
+          "description": "Rate steps, sorted by time: from at_s the rate holds until the next entry (no interpolation; write several steps for a ramp). Entries with the same at_s are allowed and the last one wins.",
           "type": "array",
           "minItems": 1,
           "items": {

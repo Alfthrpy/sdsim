@@ -255,7 +255,7 @@ Not chosen: pnpm or yarn (extra tool, no gain at this size), Biome (ESLint's res
 | Building breadth on a wrong base | Components beyond the slice (retries, breakers, replicas, queues) wait until two real labs ran end to end |
 | An API shaped around caching only | LG: G3 (no reply) and G4 (outside the packages) must pass with no kernel change before 1.0.0 |
 
-The Unit 0 lab is cheap after BG1: under OD-5 it needs only components already in the slice (client, api-server, db pool) and a traffic ramp, so BG2 is mostly integration. The public API is locked only after the owner's Unit 0 spec exists (ADR 0003 #9).
+The Unit 0 lab is cheap after BG1: under OD-5 it needs only components already in the slice (client, api-server, db pool) and a traffic ramp (written as several `traffic.schedule` steps; the engine does not interpolate), so BG2 is mostly integration. The public API is locked only after the owner's Unit 0 spec exists (ADR 0003 #9).
 
 ### 6.3 Beta slice: the minimal ticket set
 
@@ -348,7 +348,7 @@ Legend. **Δ**: `=` kept from MP 10.4; `C` changed; `A` added; `D` dropped. **Sl
 | S-020 | Engine run control and Worker protocol (init/edit/run/snapshot/result), event budget | engine | S-007 | 1 | agent | `packages/engine/src/kernel` | C: 2 → 1 (kernel built in S-003) | B1 |
 | S-021 | Metrics recorder: 1 s buckets, log histogram (≤ 1% error), Little counters, per-logical-request accounting (MP 4.5) | engine | S-020 | 1 | agent | `packages/engine/src/metrics` | = | B1 |
 | S-022 | Service node and `api-server`: slots, two-moment service time (mean and cv, not gamma) , queue bound that is also the concurrency limit (ADR 0006), FIFO/LIFO, fan-out; sync-call slot holding; downstream calls in edge order until one answers (ADR 0003 #4); V1 oracles | engine | S-020, S-015 | 2 | agent | `packages/components/{service,api-server}`, `docs/model/api-server.md` | C: built on the process runtime | B1 |
-| S-023a | Client basic: rate schedule, open-loop Poisson, read/write mix, per-attempt timeout, censored latency; each request carries a key from a seeded Zipf stream (`traffic.keys`, `traffic.skew`, R24) | engine | S-022 | 1 | agent | `packages/components/client` | C (R8, R24) | B1 |
+| S-023a | Client basic: rate schedule, open-loop Poisson, read/write mix, per-attempt timeout, censored latency; each request carries a key from a seeded Zipf stream (`traffic.keys`, `traffic.skew`, R24) | engine | S-022 | 1 | agent | `packages/components/src/client` | C (R8, R24) | B1 |
 | S-024 | Cache: reads the request key, LRU capacity (`capacity_pct` of `traffic.keys`), TTL, look-aside and read-through from topology (ADR 0003 #4), coalescing; emergent hit ratio; V4(d); LRU only, no eviction-strategy interface | engine | S-022, S-023a | 2 | agent | `packages/components/cache`, `docs/model/cache.md` | C (R24) | B1 |
 | S-025a | DB basic: pool as slots, `read_ms`/`write_ms`, write commit point (MP 4.2) | engine | S-022 | 1 | agent | `packages/components/db`, `docs/model/db.md` | C (R8) | B1 |
 | S-010b | Generated catalog and first release: `contract/build.ts` builds `catalog.json` from the curated descriptors (committed), changelog, checks S01, S02, S05, S06; tag `contract-v0.1.0` | contract | S-010, S-022, S-023a, S-024, S-025a | 1 | agent | `contract/` | A (split of S-010, ADR 0003 #1) | B1 |

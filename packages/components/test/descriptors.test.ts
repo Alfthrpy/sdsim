@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import { describe, expect, test } from "vitest";
 import { loadYaml, validateDescriptor } from "../../../contract/src/index.ts";
 import { Network, Kernel, Registry, resolveParams } from "@sdsim/engine";
@@ -7,7 +7,11 @@ import { curated } from "../src/index.ts";
 const labels = loadYaml(
   readFileSync(new URL("../../../contract/i18n/id.yaml", import.meta.url), "utf8"),
 ) as Record<string, string>;
-const oracleSource = readFileSync(new URL("./oracles.test.ts", import.meta.url), "utf8");
+const testDir = new URL("./", import.meta.url);
+const oracleSource = readdirSync(testDir)
+  .filter((name) => name.endsWith(".test.ts"))
+  .map((name) => readFileSync(new URL(name, testDir), "utf8"))
+  .join("\n");
 
 describe.each(curated.map((m) => [m.descriptor.id, m] as const))("%s", (_id, module) => {
   const d = module.descriptor;
@@ -28,7 +32,7 @@ describe.each(curated.map((m) => [m.descriptor.id, m] as const))("%s", (_id, mod
     expect(keys.filter((key) => labels[key] === undefined)).toEqual([]);
   });
 
-  test("every evidence id is the title of a describe block in oracles.test.ts", () => {
+  test("every evidence id is the title of a describe block in a test file", () => {
     if (d.honesty.label !== "modeled") throw new Error("expected a modeled component");
     for (const id of d.honesty.evidence) {
       expect(oracleSource, id).toContain(`describe("${id}"`);

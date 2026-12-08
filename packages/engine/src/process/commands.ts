@@ -7,7 +7,10 @@ export type Outcome = "ok" | "error" | "rejected" | "miss";
 /** A unit of work moving through the topology. The key comes from the traffic's seeded key stream. */
 export interface Request {
   readonly id: number;
+  /** Key index from the traffic's Zipf stream: 0 is the most popular key. */
   readonly key: number;
+  /** A write (default: a read). Drawn by the client from `traffic.read_share`. */
+  readonly write?: boolean;
 }
 
 /** What a node does with a request: a generator that yields commands (ADR 0003 #2). */

@@ -6,6 +6,7 @@ import { stream, type RandomStream } from "../rng/streams.ts";
 import { resolveParams } from "./check.ts";
 import type { Registry } from "./registry.ts";
 import { RegistryError } from "./problems.ts";
+import { NO_TRAFFIC, resolveTraffic, type ResolvedTraffic, type Traffic } from "./traffic.ts";
 
 interface MutableNode {
   readonly id: string;
@@ -29,17 +30,20 @@ export class Network {
   readonly #pools: Array<{ name: string; pool: Pool }> = [];
   /** The run's recorder, shared by every node. */
   readonly recorder: Recorder;
+  /** The run's workload, defaults filled in; every node sees it as `NodeEnv.traffic`. */
+  readonly traffic: ResolvedTraffic;
 
   constructor(
     kernel: Kernel,
     registry: Registry,
     seed: number,
-    recorder: Recorder = new Recorder(),
+    options: { readonly recorder?: Recorder; readonly traffic?: Traffic } = {},
   ) {
     this.#kernel = kernel;
     this.#registry = registry;
     this.#seed = seed;
-    this.recorder = recorder;
+    this.recorder = options.recorder ?? new Recorder();
+    this.traffic = options.traffic === undefined ? NO_TRAFFIC : resolveTraffic(options.traffic);
   }
 
   /**
@@ -86,6 +90,7 @@ export class Network {
       id,
       kernel: this.#kernel,
       recorder: this.recorder,
+      traffic: this.traffic,
       pool: (name, capacity, order) => {
         const pool = new Pool(this.#kernel, capacity, order);
         this.#pools.push({ name: `${id}/${name}`, pool });

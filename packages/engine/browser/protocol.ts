@@ -54,6 +54,12 @@ export interface Harness {
   ): Promise<{ wallMs: number; results: RunResult[] }>;
   /** `deterministicLog` of each input, computed in the page, to compare with Node bit for bit. */
   logOutputs(inputs: number[]): number[];
+  /** `deterministicExp` of each input, computed in the page. */
+  expOutputs(inputs: number[]): number[];
+  /** `inversePower(k, s)` for each k, computed in the page. */
+  powerOutputs(ks: number[], s: number): number[];
+  /** The first `n` keys of `zipfSampler(keys, skew, stream(seed, "client", "keys"))`, computed in the page. */
+  zipfKeys(keys: number, skew: number, seed: number, n: number): number[];
   snapshotBench(
     count: number,
     tokens: number,
