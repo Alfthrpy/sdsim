@@ -1,6 +1,8 @@
 import type { Behavior, Node } from "../process/commands.ts";
 import type { RandomStream } from "../rng/streams.ts";
 import type { Kernel } from "../kernel/kernel.ts";
+import type { Recorder } from "../metrics/recorder.ts";
+import type { Pool, PoolOrder } from "../process/pool.ts";
 
 /** Units a parameter or metric can have (mirrors `contract/descriptor.schema.json`). */
 export type Unit = "fraction" | "ms" | "s" | "rps" | "count" | "percent" | "none";
@@ -70,7 +72,14 @@ export type ResolvedParams = Readonly<Record<string, ParamValue>>;
 export interface NodeEnv {
   readonly id: string;
   readonly kernel: Kernel;
+  /** The run's recorder: record through `recorder.node(id, slots)`, never compute a metric. */
+  readonly recorder: Recorder;
   readonly params: ResolvedParams;
+  /**
+   * A pool owned by this node. Create pools only through this, so that `Network.leaks()` can report a slot
+   * that was never released when a run drains.
+   */
+  pool(name: string, capacity: number, order?: PoolOrder): Pool;
   /**
    * The next nodes in edge order. The list is filled when edges are added, after creation: read it when a
    * request arrives, not while creating the behavior.

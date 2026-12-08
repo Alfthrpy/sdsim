@@ -1,5 +1,8 @@
-/** How a node answered: success, a failure on its side, or a refusal to take the work. */
-export type Outcome = "ok" | "error" | "rejected";
+/**
+ * How a node answered: success, a failure on its side, a refusal to take the work, or `miss` (it does not have
+ * the answer, so the caller may ask the next node: a cache miss). A miss is not a failure.
+ */
+export type Outcome = "ok" | "error" | "rejected" | "miss";
 
 /** A unit of work moving through the topology. The key comes from the traffic's seeded key stream. */
 export interface Request {
@@ -28,6 +31,12 @@ export type Command =
   | { readonly kind: "hold"; readonly delay: number }
   | { readonly kind: "acquire"; readonly grant: (resume: () => void) => boolean }
   | { readonly kind: "call"; readonly node: Node; readonly request: Request }
+  | {
+      readonly kind: "callMany";
+      readonly nodes: readonly Node[];
+      readonly request: Request;
+      readonly need: number;
+    }
   | { readonly kind: "reply"; readonly outcome: Outcome }
   | { readonly kind: "handoff"; readonly outcome: Outcome };
 
@@ -38,6 +47,18 @@ export const hold = (delay: number): Command => ({ kind: "hold", delay });
 
 /** Forward the request to `node` and wait for its answer; held pools stay held meanwhile. */
 export const call = (node: Node, request: Request): Command => ({ kind: "call", node, request });
+
+/**
+ * Call every node in `nodes` at once with the same request (a node may appear more than once) and wait
+ * until `need` of them answered `ok`, or all answered. The value is `ok` if `need` did, else the last
+ * failing outcome. Calls still running when the wait ends are not cancelled (MP 4.2: no cancel on timeout).
+ */
+export const callMany = (nodes: readonly Node[], request: Request, need: number): Command => ({
+  kind: "callMany",
+  nodes,
+  request,
+  need,
+});
 
 /** Answer the sender and end this node's work on the request. Release held pools first. */
 export const reply = (outcome: Outcome): Command => ({ kind: "reply", outcome });

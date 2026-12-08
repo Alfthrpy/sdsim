@@ -11,17 +11,21 @@ export const LogType = {
   handoffOk: 5,
   handoffError: 6,
   handoffRejected: 7,
+  replyMiss: 8,
+  handoffMiss: 9,
 } as const;
 
 const REPLY_TYPE: Record<Outcome, number> = {
   ok: LogType.replyOk,
   error: LogType.replyError,
   rejected: LogType.replyRejected,
+  miss: LogType.replyMiss,
 };
 const HANDOFF_TYPE: Record<Outcome, number> = {
   ok: LogType.handoffOk,
   error: LogType.handoffError,
   rejected: LogType.handoffRejected,
+  miss: LogType.handoffMiss,
 };
 
 // Ordering rule (docs/api.md): events at the same simulated time run in the order they were scheduled.
@@ -77,6 +81,30 @@ function drive(kernel: Kernel, process: Process, link: Link | undefined): void {
             kernel.schedule(0, () => step(outcome)),
           );
           return;
+        case "callMany": {
+          const { nodes, request, need } = command;
+          if (nodes.length < 1 || !Number.isInteger(need) || need < 1 || need > nodes.length) {
+            throw new SimInvariantError(
+              `callMany needs 1 <= need <= nodes, got ${need} of ${nodes.length}`,
+            );
+          }
+          let oks = 0;
+          let done = 0;
+          let resumed = false;
+          let lastFailure: Outcome = "error";
+          const onReply = (outcome: Outcome): void => {
+            done++;
+            if (outcome === "ok") oks++;
+            else lastFailure = outcome;
+            if (!resumed && (oks >= need || done === nodes.length)) {
+              resumed = true;
+              const result: Outcome = oks >= need ? "ok" : lastFailure;
+              kernel.schedule(0, () => step(result));
+            }
+          };
+          for (const target of nodes) arrive(kernel, target, request, onReply);
+          return;
+        }
         case "reply":
           answer(kernel, link, command.outcome, REPLY_TYPE[command.outcome]);
           if (!process.return().done) {

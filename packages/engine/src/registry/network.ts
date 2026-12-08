@@ -1,4 +1,6 @@
 import type { Kernel } from "../kernel/kernel.ts";
+import { Recorder } from "../metrics/recorder.ts";
+import { Pool } from "../process/pool.ts";
 import type { Behavior, Node } from "../process/commands.ts";
 import { stream, type RandomStream } from "../rng/streams.ts";
 import { resolveParams } from "./check.ts";
@@ -24,11 +26,30 @@ export class Network {
   readonly #registry: Registry;
   readonly #seed: number;
   readonly #nodes = new Map<string, MutableNode>();
+  readonly #pools: Array<{ name: string; pool: Pool }> = [];
+  /** The run's recorder, shared by every node. */
+  readonly recorder: Recorder;
 
-  constructor(kernel: Kernel, registry: Registry, seed: number) {
+  constructor(
+    kernel: Kernel,
+    registry: Registry,
+    seed: number,
+    recorder: Recorder = new Recorder(),
+  ) {
     this.#kernel = kernel;
     this.#registry = registry;
     this.#seed = seed;
+    this.recorder = recorder;
+  }
+
+  /**
+   * One line per pool, across all nodes, that still has a slot held or a waiter. Meaningful once a run has
+   * drained (nothing can release them any more); the model's `leaks()` returns this.
+   */
+  leaks(): string[] {
+    return this.#pools
+      .filter(({ pool }) => pool.busy > 0 || pool.waiting > 0)
+      .map(({ name, pool }) => `${name}: busy ${pool.busy}, waiting ${pool.waiting}`);
   }
 
   /** Create a node of a registered type. Throws `RegistryError` for an unknown type, id or bad params. */
@@ -64,6 +85,12 @@ export class Network {
     node.behavior = entry.module.create({
       id,
       kernel: this.#kernel,
+      recorder: this.recorder,
+      pool: (name, capacity, order) => {
+        const pool = new Pool(this.#kernel, capacity, order);
+        this.#pools.push({ name: `${id}/${name}`, pool });
+        return pool;
+      },
       params: resolved.values,
       downstream: node.downstream,
       rng: (purpose) => {

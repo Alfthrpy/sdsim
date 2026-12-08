@@ -8,9 +8,10 @@ export {
   type RunSummary,
 } from "./kernel/mmc.ts";
 export { runMMcProcesses, runTandemProcesses } from "./kernel/mmc-process.ts";
-export { serviceSampler, type ServiceKind } from "./kernel/service.ts";
+export { meanCvSampler, serviceSampler, type ServiceKind } from "./kernel/service.ts";
 export {
   call,
+  callMany,
   handoff,
   hold,
   reply,
@@ -21,7 +22,7 @@ export {
   type Process,
   type Request,
 } from "./process/commands.ts";
-export { Pool } from "./process/pool.ts";
+export { Pool, type PoolOrder } from "./process/pool.ts";
 export { LogType, spawn } from "./process/runtime.ts";
 export { Station } from "./process/station.ts";
 export type {
