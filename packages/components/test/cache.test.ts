@@ -367,7 +367,7 @@ describe("V1.cache.coalescing", () => {
     expect(seen.slice(0, 3).map((x) => x.at)).toEqual([1, 1, 1]);
   });
 
-  test("a waiter is not served from a fetch that started after it asked for a different key", () => {
+  test("fetches of different keys are not merged, and a waiter gets the fetch of its own key", () => {
     const registry = new Registry();
     registry.register(cache);
     registry.register(slow);
@@ -545,12 +545,14 @@ describe("a look-aside cache", () => {
       [0.15, 1000, 1],
       [50, 3, 1],
       [99.9, 10, 9],
+      [29, 100, 29], // 29 / 100 * 100 is 28.999999999999996 in floating point
+      [57, 100, 57],
     ] as const) {
       const { kernel, network, counter } = single({ capacity_pct: pct, ttl_s: 1000 }, keys);
       askAt(
         kernel,
         network,
-        Array.from({ length: 10 }, (_, k) => ({ at: k + 1, key: k, fill: true })),
+        Array.from({ length: slots + 5 }, (_, k) => ({ at: k + 1, key: k % keys, fill: true })),
       );
       kernel.run();
       expect(counter("fills") - counter("evictions"), `${pct}% of ${keys}`).toBe(slots);
@@ -774,6 +776,58 @@ describe("a look-aside cache behind an api-server", () => {
   });
 });
 
+describe("leaks", () => {
+  test("a fetch that never answers leaves its leader and its follower visible to Network.leaks()", () => {
+    const silent: ComponentModule = {
+      descriptor: { ...answers("silent", "ok").descriptor, id: "silent" },
+      create: () =>
+        function* () {
+          yield hold(Number.MAX_SAFE_INTEGER / 4);
+          yield reply("ok");
+        },
+    };
+    const { kernel, network } = single(
+      { mode: "read-through", capacity_pct: 100, ttl_s: 60, coalesce: true },
+      10,
+      silent,
+    );
+    askAt(kernel, network, [
+      { at: 0, key: 1 },
+      { at: 1, key: 1 },
+    ]);
+    kernel.run({ untilTime: 100 });
+    expect(network.leaks()).toEqual(["cache/flight-0: parked 1"]);
+  });
+
+  test("a gate is reused at once: a new fetch of another key takes the gate its predecessor just opened", () => {
+    const registry = new Registry();
+    registry.register(cache);
+    registry.register(slow);
+    const kernel = new Kernel();
+    const network = new Network(kernel, registry, 1, {
+      traffic: { schedule: [{ at_s: 0, rate: 0 }], keys: 10 },
+    });
+    network.add("cache", "cache", { mode: "read-through", coalesce: true, hit_ms: 0, ttl_s: 60 });
+    network.add("source", "slow-ok");
+    network.connect("cache", "source");
+    // key 1 is fetched from 0 to 1 with a waiter; key 2 starts exactly when key 1's fetch ends
+    const seen = askAt(kernel, network, [
+      { at: 0, key: 1 },
+      { at: 0.5, key: 1 },
+      { at: 1, key: 2 },
+      { at: 1.5, key: 2 },
+    ]);
+    kernel.run();
+    expect(seen.map((x) => [x.outcome, x.at])).toEqual([
+      ["ok", 1],
+      ["ok", 1],
+      ["ok", 2],
+      ["ok", 2],
+    ]);
+    expect(network.leaks()).toEqual([]);
+  });
+});
+
 describe("determinism", () => {
   test("the same seed gives the same event log, with and without coalescing", () => {
     for (const coalesce of [false, true]) {
@@ -809,6 +863,25 @@ describe("determinism", () => {
       cache: { capacity_pct: 20 },
     });
     expect(a.kernel.logHash).not.toBe(b.kernel.logHash);
+  });
+
+  test("golden event-log hashes", () => {
+    const hash = (mode: "look-aside" | "read-through", coalesce: boolean): string =>
+      run({
+        seed: 11,
+        until: 20,
+        rate: 100,
+        keys: 50,
+        skew: 1,
+        mode,
+        cache: { capacity_pct: 20, ttl_s: 3, coalesce },
+        db: { read_ms: 200 },
+      }).kernel.logHash;
+    expect([
+      hash("look-aside", false),
+      hash("read-through", false),
+      hash("read-through", true),
+    ]).toEqual(["8c2f78af", "4cf9fa8c", "98dc727c"]);
   });
 
   test("a run that drains leaves nothing held or parked", () => {

@@ -35,7 +35,7 @@ A write is not looked up, never stored and **does not invalidate**: look-aside a
 | `fills` | keys stored (including refreshes of a held key) |
 | `evictions` | keys dropped to make room |
 
-`cacheHitRatio(recorder, id, from, to)` is `hits / (hits + misses + coalesced)` over the whole buckets of `[from, to)`: the share of reads that did not need the source from the cache's point of view (a coalesced read did not hit the key store and is counted with the misses). This is the value of the contract metric `cache_hit_ratio`; the metric id is recorded here and checked against the lab specs in S-108. The node's own series (`arrivals`, latency, `in_flight`) count lookups and writes only, never fills.
+`cacheHitRatio(recorder, id, from, to)` is `hits / (hits + misses + coalesced)` over the whole buckets of `[from, to)`: the share of reads answered from the key store (a coalesced read waited for a fetch, did not find its key held, and is counted with the misses). This is the value of the contract metric `cache_hit_ratio`; the metric id is declared in the descriptor, but nothing emits it in a run result yet: wiring it and checking ids against the lab specs is S-108. The node's own series (`arrivals`, latency, `in_flight`) count lookups and writes only, never fills.
 
 ## Parameters
 

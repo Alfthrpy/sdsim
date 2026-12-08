@@ -135,7 +135,7 @@ export const cache: ComponentModule = {
   create: (env) => {
     const { kernel, recorder } = env;
     const readThrough = env.params["mode"] === "read-through";
-    const capacity = Math.floor(((env.params["capacity_pct"] as number) / 100) * env.traffic.keys);
+    const capacity = Math.floor(((env.params["capacity_pct"] as number) * env.traffic.keys) / 100);
     const ttl = env.params["ttl_s"] as number;
     const lookupS = (env.params["hit_ms"] as number) / 1000;
     const coalesce = readThrough && env.params["coalesce"] === true;

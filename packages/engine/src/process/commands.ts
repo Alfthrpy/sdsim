@@ -13,7 +13,9 @@ export interface Request {
   readonly write?: boolean;
   /**
    * A fill-back: the caller found the value elsewhere after this node answered `miss`, and now offers it
-   * here to be stored. A node that does not store values answers `ok` and ignores it.
+   * here to be stored. Only a node that answered `miss` to the same request is sent one, so a node that
+   * answers `miss` must handle it (the cache stores the key and answers `ok`). The fill carries the original
+   * request id, so the event log shows a second arrival and answer for that id at that node.
    */
   readonly fill?: boolean;
 }

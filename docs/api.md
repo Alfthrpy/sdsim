@@ -31,7 +31,7 @@ Rules a component author needs:
 | Export | What | Used by |
 | --- | --- | --- |
 | `Behavior`, `Process`, `Command` | Types of a behavior, the generator it returns and what it may yield | all gates |
-| `Request` | `{ id, key, write?, fill? }`: a request id, the key index (0 is the most popular) drawn from the traffic's seeded Zipf stream, whether it is a write (default read), and whether it is a fill-back (the api-server offers a value to a node that answered `miss`; a node that stores nothing answers `ok` and ignores it) | G1 (cache key); all gates carry it |
+| `Request` | `{ id, key, write?, fill? }`: a request id, the key index (0 is the most popular) drawn from the traffic's seeded Zipf stream, whether it is a write (default read), and whether it is a fill-back (the api-server offers a value to a node that answered `miss` to the same request, so any component that answers `miss` must handle it; it keeps the request id, so the log shows a second arrival and answer for that id at that node) | G1 (cache key); all gates carry it |
 | `Outcome` | `"ok"`, `"error"`, `"rejected"` (refused the work) or `"miss"` (does not have the answer, so the caller may ask the next edge; not a failure): how a node answered | all gates |
 | `Node` | `{ id, index, type, downstream, behavior }`; `downstream` is the next nodes in edge order | all gates |
 | `hold(delay)` | Wait for simulated time | all gates |
