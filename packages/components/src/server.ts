@@ -8,6 +8,7 @@ import {
   type NodeEnv,
   type Outcome,
   type Parameter,
+  type Request,
 } from "@sdsim/engine";
 
 /** How an api-server uses its downstream edges for one request. */
@@ -23,6 +24,14 @@ export interface ServerOptions {
   readonly discipline: "fifo" | "lifo";
   /** `undefined`: a leaf that does its own work and answers `ok` (the generic service). */
   readonly downstream?: DownstreamMode;
+  /** Mean service time of a write, in ms; reads (and every request when this is unset) use `serviceMs`. */
+  readonly writeServiceMs?: number;
+  /**
+   * Called when a request has been served, at the instant its own work is done and before it gives the slot back
+   * and answers: the commit point of a write (MP 4.2), reached whether or not the caller still waits. For a
+   * leaf only: it fires before any downstream call, so it is refused together with `downstream`.
+   */
+  readonly onServed?: (request: Request, now: number) => void;
 }
 
 /**
@@ -36,9 +45,16 @@ export interface ServerOptions {
  */
 export function serverBehavior(env: NodeEnv, options: ServerOptions): Behavior {
   const { kernel, recorder } = env;
+  if (options.onServed !== undefined && options.downstream !== undefined) {
+    throw new RangeError("onServed is for a leaf: it fires before the downstream calls");
+  }
   const pool = env.pool("slots", options.slots, options.discipline);
   const probe = recorder.node(env.id, options.slots);
   const sample = meanCvSampler(options.serviceMs / 1000, options.serviceCv, env.rng("service"));
+  const sampleWrite =
+    options.writeServiceMs === undefined
+      ? sample
+      : meanCvSampler(options.writeServiceMs / 1000, options.serviceCv, env.rng("service-write"));
 
   return function* (request) {
     const arrived = kernel.now;
@@ -54,7 +70,8 @@ export function serverBehavior(env: NodeEnv, options: ServerOptions): Behavior {
     probe.queueLength.set(arrived, pool.waiting + (mustWait ? 1 : 0));
     yield pool.acquire();
 
-    yield hold(sample());
+    yield hold(request.write === true ? sampleWrite() : sample());
+    options.onServed?.(request, kernel.now);
 
     let outcome: Outcome = "ok";
     const downstream = env.downstream;
