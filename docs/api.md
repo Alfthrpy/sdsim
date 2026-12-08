@@ -55,6 +55,20 @@ Rules a component author needs:
 | `ToEngine`, `FromEngine`, `RunMode` | The messages in and out; modes `play` (a snapshot after every slice), `skip` and `grade` (progress and result only). Pacing and throttling of snapshots (PLAN: about 10 Hz, at most 200 tokens) belong to the host; the MVP Play replays the S-021 recording (`docs/design/lab-flow.md` section 2), so `play` here is the later live mode. In a result, `t` is the end time when a time limit ended the run and the last event time when it drained | the Worker entry, the UI (by messages) |
 | `RunModel`, `ModelFactory` | What the lab runtime supplies: kernel, end time, `snapshot()`, `result()`, `leaks()` (called only when the run drained before its end time; the model must list every `Pool` it created that still has `busy` or `waiting` above 0) | the lab runtime |
 
+### Metrics recorder (MP 4.5, PLAN 9.1 V2)
+
+Components record through probes and never compute a metric themselves, so a metric means the same everywhere. Time is simulated seconds in 1 s buckets. A window `[from, to)` selects the whole buckets inside it; a window whose ends are multiples of the bucket width is exact. Gauges (`busy`, `queue_length`, `in_flight`, `queue_age`) must be carried to the end of the run with `Recorder.close(endTime)` before a final window is read. Latencies and percentiles are in simulated seconds (the lab runtime converts to ms). Percentiles use a log-bucketed histogram: at most 0.4% relative error (the MP bound is 1%), nearest-rank, no logarithm, so Node and Chromium agree.
+
+| Export | What | Used by |
+| --- | --- | --- |
+| `Recorder` | One run's series in creation order: `node(id, slots)`, `edge(from, to)`, `logical`, `counter`, `gauge`, `latency`, `amplification(node, from, to)`, `close(endTime)`, `record()` | G1 to G3 (every component); the lab runtime |
+| `NodeProbe`, `NodeMetrics`, `AttemptOutcome` | The standard series of a node: `arrive(t)`, `finish(t, sojourn, outcome)`, gauges for busy slots and queue; `metrics(from, to)` gives throughput, attempt error rate, utilization, queue length and age, in flight, p50, p95, p99; `little(endTime)` | G1 to G3 |
+| `LogicalProbe`, `LogicalMetrics`, `LogicalOutcome` | The client's view: `offer(t)` for a new logical request, `finish(t, latency, outcome)` once per request; offered, goodput (only `ok`, counted once), error rate, latency over all requests (a timeout counts at its deadline) | G1 to G3 (clients) |
+| `LittleCheck` | `L`, `lambda`, `W` and the relative error of Little's law for one boundary over a run that starts and ends empty (PLAN 9.1 V2: within 2%) | the validation suite (S-040) |
+| `RunRecord` | The whole run as plain data (counters per bucket, gauge mean and max per bucket, latency count and p50, p95, p99 per bucket); `structuredClone`-able. This is what the Play replay reads (`docs/design/lab-flow.md` section 2) | the lab runtime (S-050), the UI (S-063a) |
+| `Counter`, `Gauge`, `LatencySeries`, `Buckets` | The series types behind the probes; custom series (cache hits, replica lag) use `recorder.counter(owner, name)` and the like | G1 (cache hit ratio), G3 (queue age) |
+| `LogHistogram`, `BucketIndexer` | The log-bucketed histogram and its bucket mapping | the series; tests |
+
 ### Registry (ADR 0003 #1)
 
 | Export | What | Used by |
