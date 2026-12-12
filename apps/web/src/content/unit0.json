@@ -1,0 +1,2441 @@
+{
+  "commit": "f27dbff78f4e9311f70c3f09e7fbc202ef55b4ba",
+  "concepts": [
+    {
+      "id": "request-lifecycle",
+      "title": "Perjalanan satu request di satu mesin",
+      "prerequisites": [],
+      "objectives": [
+        "Bisa menggambar urutan tahap yang dilalui sebuah HTTP request dari browser sampai database dan kembali",
+        "Bisa menentukan tahap mana yang paling mungkin lambat jika diberi data waktu per tahap"
+      ],
+      "sections": [
+        {
+          "title": "Pengantar",
+          "blocks": [
+            {
+              "t": "html",
+              "html": "<p>Satu request melewati beberapa tahap berurutan sebelum jawabannya sampai ke browser, dan waktu sampai byte pertama adalah jumlah waktu tahap-tahap itu.<sup class=\"fn\"><button type=\"button\" data-s=\"web-dev-ttfb\" aria-label=\"Sumber 1\">1</button></sup> Tanpa peta tahapnya, &quot;kenapa lambat?&quot; hanya bisa dijawab dengan tebakan.</p>"
+            }
+          ]
+        },
+        {
+          "title": "Urutan tahapnya",
+          "blocks": [
+            {
+              "t": "html",
+              "html": "<p>Misalkan pengguna membuka <code>https://toko.example/produk/7</code>, dan proxy, aplikasi, serta database semuanya berjalan di satu mesin.</p>"
+            },
+            {
+              "t": "seq",
+              "parts": [
+                {
+                  "k": "B",
+                  "n": "Browser"
+                },
+                {
+                  "k": "D",
+                  "n": "DNS resolver"
+                },
+                {
+                  "k": "P",
+                  "n": "Reverse proxy"
+                },
+                {
+                  "k": "A",
+                  "n": "Aplikasi"
+                },
+                {
+                  "k": "DB",
+                  "n": "Database"
+                }
+              ],
+              "msgs": [
+                {
+                  "a": "B",
+                  "ret": false,
+                  "b": "D",
+                  "text": "1. alamat IP toko.example?"
+                },
+                {
+                  "a": "D",
+                  "ret": true,
+                  "b": "B",
+                  "text": "IP"
+                },
+                {
+                  "a": "B",
+                  "ret": false,
+                  "b": "P",
+                  "text": "2. koneksi TCP + TLS handshake"
+                },
+                {
+                  "a": "B",
+                  "ret": false,
+                  "b": "P",
+                  "text": "3. request HTTP"
+                },
+                {
+                  "a": "P",
+                  "ret": false,
+                  "b": "A",
+                  "text": "teruskan ke port lokal"
+                },
+                {
+                  "a": "A",
+                  "ret": false,
+                  "b": "DB",
+                  "text": "4. query"
+                },
+                {
+                  "a": "DB",
+                  "ret": true,
+                  "b": "A",
+                  "text": "baris hasil"
+                },
+                {
+                  "a": "A",
+                  "ret": true,
+                  "b": "P",
+                  "text": "5. respons"
+                },
+                {
+                  "a": "P",
+                  "ret": true,
+                  "b": "B",
+                  "text": "respons"
+                }
+              ]
+            },
+            {
+              "t": "html",
+              "html": "<ol><li><em>DNS lookup</em>. Browser hanya tahu nama, jadi <em>resolver</em> menelusuri root server, server TLD, lalu server nama milik domain itu untuk menemukan alamat IP. Hasilnya di-<em>cache</em> (disimpan sementara) selama <em>TTL</em> record, yaitu berapa lama jawaban boleh dipakai ulang, jadi pencarian berikutnya jauh lebih murah.<sup class=\"fn\"><button type=\"button\" data-s=\"aws-route53-how-dns-routes-traffic\" aria-label=\"Sumber 2\">2</button></sup></li><li>Koneksi TCP butuh beberapa <em>round trip</em> (satu kali pergi-pulang antara dua pihak).<sup class=\"fn\"><button type=\"button\" data-s=\"mdn-http-overview\" aria-label=\"Sumber 3\">3</button></sup> Lalu <em>TLS handshake</em>: kedua pihak menyepakati versi dan <em>cipher</em> (algoritma enkripsinya), server membuktikan identitasnya dengan sertifikat, dan mereka menyepakati kunci. Sesudahnya semua header dan body HTTP terenkripsi.<sup class=\"fn\"><button type=\"button\" data-s=\"mdn-transport-layer-security\" aria-label=\"Sumber 4\">4</button></sup></li><li><em>Reverse proxy</em> seperti NGINX menerima request, meneruskannya ke aplikasi di port lokal (misalnya <code>127.0.0.1:8000</code>), lalu mengirim responsnya ke client. Secara default ia menahan seluruh respons dulu, supaya client yang lambat tidak menyibukkan aplikasi.<sup class=\"fn\"><button type=\"button\" data-s=\"nginx-reverse-proxy-admin-guide\" aria-label=\"Sumber 5\">5</button></sup></li><li>Aplikasi menjalankan kodenya dan mengirim query. Di database, query di-parse, dipilihkan rencana termurah oleh planner (misalnya scan seluruh tabel atau index), lalu dijalankan executor.<sup class=\"fn\"><button type=\"button\" data-s=\"pg-docs-query-path\" aria-label=\"Sumber 6\">6</button></sup></li><li>Baris hasil kembali ke aplikasi, yang menyusun respons dan mengirimnya lewat jalur yang sama.</li></ol><p>Pada request berikutnya di koneksi yang sama, tahap 1 dan 2 biasanya hilang: DNS sudah di-cache dan koneksi bisa dipakai ulang.<sup class=\"fn\"><button type=\"button\" data-s=\"aws-route53-how-dns-routes-traffic\" aria-label=\"Sumber 2\">2</button></sup><sup class=\"fn\"><button type=\"button\" data-s=\"mdn-http-overview\" aria-label=\"Sumber 3\">3</button></sup> Browser juga mengirim banyak request per halaman, satu per resource.<sup class=\"fn\"><button type=\"button\" data-s=\"mdn-http-overview\" aria-label=\"Sumber 3\">3</button></sup></p>"
+            }
+          ]
+        },
+        {
+          "title": "Mencari tahap yang paling lambat",
+          "blocks": [
+            {
+              "t": "html",
+              "html": "<p>Dari browser, waktu sampai byte pertama dipecah menjadi redirect, DNS, koneksi dan TLS, lalu satu fase &quot;request&quot; sampai byte pertama balasan tiba.<sup class=\"fn\"><button type=\"button\" data-s=\"web-dev-ttfb\" aria-label=\"Sumber 1\">1</button></sup> Fase itu menyembunyikan proxy, aplikasi, dan database. Untuk membukanya kamu butuh log atau timer di sisi server.</p><p>Contoh nyata: dalam satu hari di 2016, Stack Overflow mencatat 447 jam waktu pemrosesan di ASP.NET, 168 jam di query SQL, dan 2,8 jam di Redis hits (Redis: penyimpan data di memori yang dipakai seperti cache).<sup class=\"fn\"><button type=\"button\" data-s=\"craver-stack-overflow-architecture-2016\" aria-label=\"Sumber 7\">7</button></sup> Itu jumlah dari seluruh request, bukan latency satu request, dan belum tentu tiap angka terpisah dari yang lain. Di antara tiga angka itu, ASP.NET paling besar dan Redis paling kecil.</p><p>Misalkan satu request pertama: DNS 50 ms, koneksi dan TLS 200 ms, proxy 10 ms, aplikasi 80 ms, database 560 ms. Totalnya 900 ms, dan database memegang lebih dari separuhnya, jadi database kandidat pertama. Langkah berikutnya melihat ke dalamnya: apakah planner memilih scan seluruh tabel. Tahap yang paling besar baru kandidat; ukur ulang sebelum mengubah apa pun.</p>"
+            }
+          ]
+        },
+        {
+          "title": "Kapan tidak perlu mencari",
+          "blocks": [
+            {
+              "t": "html",
+              "html": "<p>Kalau total masih kecil, tidak ada tahap lambat yang perlu dikejar. Patokan kasar untuk waktu sampai byte pertama (TTFB): 0,8 detik atau kurang tergolong baik, dan di atas 1,8 detik tergolong buruk. Angka itu panduan untuk halaman web, bukan target yang pasti.<sup class=\"fn\"><button type=\"button\" data-s=\"web-dev-ttfb\" aria-label=\"Sumber 1\">1</button></sup> Satu pengukuran juga bisa menipu: request pertama membayar DNS dan koneksi, sedangkan pengukuran ulang tidak, jadi bandingkan request yang sejenis.</p>"
+            }
+          ]
+        }
+      ],
+      "sources": [
+        {
+          "id": "web-dev-ttfb",
+          "title": "Time to First Byte (TTFB)",
+          "publisher": "web.dev (Google)",
+          "url": "https://web.dev/articles/ttfb"
+        },
+        {
+          "id": "aws-route53-how-dns-routes-traffic",
+          "title": "How internet traffic is routed to your website or web application (Amazon Route 53 Developer Guide)",
+          "publisher": "Amazon Web Services",
+          "url": "https://docs.aws.amazon.com/Route53/latest/DeveloperGuide/welcome-dns-service.html"
+        },
+        {
+          "id": "mdn-http-overview",
+          "title": "Overview of HTTP (MDN Web Docs)",
+          "publisher": "Mozilla (MDN Web Docs)",
+          "url": "https://developer.mozilla.org/en-US/docs/Web/HTTP/Overview"
+        },
+        {
+          "id": "mdn-transport-layer-security",
+          "title": "Transport Layer Security (TLS) (MDN Web Docs)",
+          "publisher": "Mozilla (MDN Web Docs)",
+          "url": "https://developer.mozilla.org/en-US/docs/Web/Security/Transport_Layer_Security"
+        },
+        {
+          "id": "nginx-reverse-proxy-admin-guide",
+          "title": "NGINX Reverse Proxy (NGINX Documentation, Admin Guide)",
+          "publisher": "F5, Inc. (NGINX)",
+          "url": "https://docs.nginx.com/nginx/admin-guide/web-server/reverse-proxy/"
+        },
+        {
+          "id": "pg-docs-query-path",
+          "title": "PostgreSQL 18 Documentation: 51.1. The Path of a Query",
+          "publisher": "PostgreSQL Global Development Group",
+          "url": "https://www.postgresql.org/docs/current/query-path.html"
+        },
+        {
+          "id": "craver-stack-overflow-architecture-2016",
+          "title": "Stack Overflow: The Architecture - 2016 Edition",
+          "publisher": "nickcraver.com (author's blog; mirrored in part on stackoverflow.blog)",
+          "url": "https://nickcraver.com/blog/2016/02/17/stack-overflow-the-architecture-2016-edition/"
+        }
+      ],
+      "attribution": "Sebagian materi diadaptasi dari *Time to First Byte (TTFB)* oleh Barry Pollard dan Jeremy Wagner, web.dev, CC BY 4.0, https://web.dev/articles/ttfb. Telah diubah.",
+      "questions": [
+        {
+          "id": "request-lifecycle-q01",
+          "type": "order",
+          "difficulty": 1,
+          "prompt": "Pengguna mengetik alamat sebuah toko berbasis HTTPS di browser, dan toko itu berjalan di satu mesin dengan reverse proxy, aplikasi, dan database. Urutkan tahap yang dilalui request dari awal sampai respons tiba.",
+          "options": [
+            "Aplikasi mengirim query ke database dan menerima baris hasil",
+            "Browser mencari alamat IP dari nama domain",
+            "Reverse proxy menerima request HTTP dan meneruskannya ke aplikasi",
+            "Browser membuka koneksi TCP dan menyelesaikan TLS handshake",
+            "Respons kembali lewat aplikasi dan proxy sampai ke browser"
+          ],
+          "answer": [1, 3, 2, 0, 4],
+          "explanation": "Browser butuh alamat IP dulu, lalu koneksi aman, baru request HTTP bisa dikirim ke proxy. Proxy meneruskannya ke aplikasi, aplikasi memanggil database, dan respons kembali lewat jalur yang sama."
+        },
+        {
+          "id": "request-lifecycle-q02",
+          "type": "match",
+          "difficulty": 1,
+          "prompt": "Cocokkan tiap tahap perjalanan request dengan pekerjaan utamanya.",
+          "pairs": [
+            ["DNS lookup", "Mengubah nama domain menjadi alamat IP"],
+            [
+              "TLS handshake",
+              "Menyepakati cipher dan membuktikan identitas server lewat sertifikat"
+            ],
+            [
+              "Reverse proxy",
+              "Meneruskan request ke aplikasi di port lokal dan membawa respons kembali"
+            ],
+            [
+              "Planner database",
+              "Memilih cara termurah untuk mengambil baris, misalnya scan tabel atau index"
+            ]
+          ],
+          "explanation": "Tiap tahap punya satu tugas yang berbeda. TLS handshake terjadi sebelum data HTTP mengalir, jadi ia selesai lebih dulu daripada proxy, yang baru bisa meneruskan request HTTP sesudahnya."
+        },
+        {
+          "id": "request-lifecycle-q03",
+          "type": "mcq",
+          "difficulty": 2,
+          "prompt": "Pengguna di jaringan lambat mengunduh respons HTML 2 MB. Aplikasi berada di belakang NGINX dengan pengaturan buffering bawaan. Apa yang terjadi di sisi aplikasi?",
+          "options": [
+            "Worker aplikasi tetap terikat sampai browser selesai mengunduh seluruh respons itu",
+            "Aplikasi mengirim respons sedikit demi sedikit mengikuti kecepatan browser",
+            "Aplikasi menyerahkan respons ke NGINX lalu bebas, dan NGINX melayani browser",
+            "NGINX menolak respons besar dari aplikasi bila browser dianggap terlalu lambat"
+          ],
+          "answer": 2,
+          "explanation": "Secara default NGINX menampung seluruh respons dari aplikasi sebelum mengirimnya ke client, jadi client yang lambat tidak menahan aplikasi. Opsi A menggambarkan aplikasi yang berhadapan langsung dengan client, tanpa perantara."
+        },
+        {
+          "id": "request-lifecycle-q04",
+          "type": "estimate",
+          "difficulty": 2,
+          "prompt": "Request pertama ke sebuah halaman: DNS 60 ms, koneksi TCP dan TLS 240 ms, proxy 10 ms, aplikasi 90 ms, database 420 ms. Request kedua ke halaman lain dikirim lewat koneksi yang sama dan DNS sudah di-cache. Dengan waktu proxy, aplikasi, dan database yang sama, berapa perkiraan total waktunya?",
+          "answer": {
+            "min": 515,
+            "max": 525
+          },
+          "unit": "ms",
+          "explanation": "Tahap DNS dan koneksi hilang pada request kedua, jadi totalnya 10 + 90 + 420 = 520 ms. Kalau hanya salah satu dikurangi kamu mendapat 760 atau 580 ms, dan kalau tak ada yang dikurangi 820 ms."
+        },
+        {
+          "id": "request-lifecycle-q05",
+          "type": "mcq",
+          "difficulty": 2,
+          "prompt": "Panel Network browser untuk request pertama ke halamanmu: DNS 15 ms, koneksi dan TLS 90 ms, request sampai byte pertama balasan tiba 1.400 ms, unduh respons 20 ms. Langkah berikutnya yang paling masuk akal?",
+          "options": [
+            "Cek DNS dulu, karena itu tahap pertama dan kalau macet semua tahap lain menunggu",
+            "Cek log proxy, aplikasi, dan database dulu, karena server bekerja di sana",
+            "Cek koneksi dan TLS dulu, karena keduanya butuh beberapa kali bolak-balik",
+            "Cek ukuran respons dulu, karena tahap unduh sangat bergantung pada pengguna dan jaringannya"
+          ],
+          "answer": 1,
+          "explanation": "Satu fase itu menghabiskan hampir seluruh waktu, dan isinya (proxy, aplikasi, database) tidak terlihat dari browser. Opsi C menunjuk tahap yang hanya 90 ms, jadi hasil optimasinya paling kecil."
+        },
+        {
+          "id": "request-lifecycle-q06",
+          "type": "mcq",
+          "difficulty": 3,
+          "prompt": "Satu request lambat dicatat proxy selama 900 ms. Log aplikasi untuk request yang sama mencatat handler berjalan 870 ms, dan total waktu semua query database di dalamnya 40 ms. Di mana kamu mulai memeriksa?",
+          "options": [
+            "Index pada tabel database, karena query adalah pekerjaan yang paling berat",
+            "Pengaturan buffering di proxy, karena proxy menahan respons sampai selesai",
+            "DNS dan TLS, karena keduanya menambah waktu sebelum request sampai",
+            "Kode aplikasi di luar query, karena di situ sisa waktu handler habis"
+          ],
+          "answer": 3,
+          "explanation": "Dari 870 ms handler, hanya 40 ms untuk database, jadi sekitar 830 ms habis di kode aplikasi sendiri. DNS dan TLS terjadi sebelum proxy menerima request, jadi tidak ikut dalam 900 ms itu."
+        },
+        {
+          "id": "request-lifecycle-q07",
+          "type": "multi",
+          "difficulty": 3,
+          "prompt": "Pengguna di luar kota mengeluh: kunjungan pertama ke situsmu lambat, tetapi pindah ke halaman lain di situs yang sama terasa cepat. Dua tahap mana yang paling mungkin menjelaskan selisih itu?",
+          "options": [
+            "DNS lookup, karena hasilnya di-cache setelah pencarian pertama",
+            "Koneksi TCP dan TLS handshake, karena koneksi yang sama dipakai ulang",
+            "Planner database, karena rencana query disusun ulang di tiap request",
+            "Eksekusi kode aplikasi, karena kode itu berjalan di tiap request",
+            "Reverse proxy, karena proxy meneruskan setiap request yang masuk"
+          ],
+          "answer": [0, 1],
+          "explanation": "Hanya DNS dan koneksi (TCP serta TLS) yang bisa di-cache atau dipakai ulang, sehingga mahal di request pertama saja. Planner, aplikasi, dan proxy bekerja di setiap request, jadi tidak menjelaskan kenapa yang kedua lebih cepat."
+        },
+        {
+          "id": "request-lifecycle-q08",
+          "type": "mcq",
+          "difficulty": 2,
+          "prompt": "Sebuah situs mencatat dalam sehari total 447 jam di pemrosesan ASP.NET (kode aplikasinya), 168 jam di query SQL, dan 2,8 jam di Redis hits (Redis: penyimpan data di memori yang dipakai seperti cache), dijumlahkan dari semua request hari itu. Kesimpulan mana yang masuk akal?",
+          "options": [
+            "Di antara tiga angka itu, ASP.NET paling besar, karena totalnya 447 jam, tetapi itu bukan lama satu request",
+            "Satu request rata-rata menunggu 447 jam di ASP.NET, karena itu total waktu pemrosesannya",
+            "Redis bisa dibuang dari sistem, karena totalnya hanya 2,8 jam dari ketiga angka itu",
+            "Query SQL penyebab utama halaman lambat, karena database adalah tahap tersibuk di sistem"
+          ],
+          "answer": 0,
+          "explanation": "Angka itu jumlah dari seluruh request, jadi hanya menunjukkan ke mana waktu terbanyak mengalir, bukan latency satu request. Opsi D keliru karena total SQL (168 jam) lebih kecil daripada ASP.NET, dan opsi C keliru karena total kecil tidak berarti komponennya tak berguna."
+        }
+      ],
+      "lab": null
+    },
+    {
+      "id": "app-plus-database",
+      "title": "Satu aplikasi dan satu database",
+      "prerequisites": ["request-lifecycle"],
+      "objectives": [
+        "Bisa menghitung dari angka pengguna dan request per detik bahwa satu aplikasi dengan satu database masih cukup untuk sebuah produk",
+        "Bisa membedakan state yang disimpan di database dari state yang hilang saat proses aplikasi restart"
+      ],
+      "sections": [
+        {
+          "title": "Pengantar",
+          "blocks": [
+            {
+              "t": "html",
+              "html": "<p>Satu aplikasi dengan satu database di satu mesin cukup untuk toko kecil, asal kamu menghitung bebannya dan menaruh data penting di database. Begini rilis pertama sebuah toko online: satu proses aplikasi dan satu database, di satu mesin.<sup class=\"fn\"><button type=\"button\" data-s=\"aws-startups-scaling-part1-primer\" aria-label=\"Sumber 1\">1</button></sup></p>"
+            },
+            {
+              "t": "flow",
+              "user": "Pengguna",
+              "app": "Proses aplikasi",
+              "db": "Database",
+              "machine": "Satu mesin"
+            }
+          ]
+        },
+        {
+          "title": "Tahap 1: cukup atau tidak untuk pengguna kita?",
+          "blocks": [
+            {
+              "t": "html",
+              "html": "<p>Misalkan toko itu punya 50.000 pengguna aktif per hari. Tiap pengguna mengirim sekitar 40 request. Jadi ada 2.000.000 request per hari. Satu hari punya 86.400 detik, sehingga rata-ratanya sekitar 23 request per detik. Satuan ini disingkat <em>RPS</em>.</p><p>Trafik tidak merata sepanjang hari. Sore hari bisa jauh lebih ramai daripada rata-rata. Selisihnya disebut <em>peak-to-mean ratio</em>, yaitu RPS puncak dibagi RPS rata-rata.<sup class=\"fn\"><button type=\"button\" data-s=\"robustperception-peak-to-mean-ratio\" aria-label=\"Sumber 2\">2</button></sup> Pengguna toko ini ada di satu zona waktu, jadi mereka cenderung aktif di jam yang sama dan lonjakannya tajam. Pakai angka 3 sebagai asumsi awal. Puncaknya jadi 23 kali 3, sekitar 70 RPS.</p><p>Sekarang, berapa RPS yang sanggup dilayani databasemu? Itu <em>kapasitas terukur</em>. Uji pada salinan sistem dengan data seukuran produksi, jangan pada toko yang sedang berjalan. Jalankan request khas toko berulang-ulang, lalu naikkan lajunya sampai waktu responsnya melonjak tajam. Misalkan hasilnya 300 RPS (angka hipotetis).</p><p>Puncak 70 RPS baru memakai sekitar seperempat kapasitas itu, jadi kapasitasnya lebih dari empat kali puncak. Satu mesin masih cukup. Jangan merencanakan berjalan di 100% kapasitas terukur, karena lonjakan di luar perkiraan langsung membuat toko melambat.</p><p>Satu mesin tidak lagi cukup dalam dua keadaan. Pertama, kalau puncak mendekati kapasitas terukur. Kedua, kalau kamu tidak bisa menerima toko mati total saat mesinnya rusak, karena dengan satu mesin satu kegagalan mematikan semuanya.<sup class=\"fn\"><button type=\"button\" data-s=\"aws-startups-scaling-part1-primer\" aria-label=\"Sumber 1\">1</button></sup></p>"
+            }
+          ]
+        },
+        {
+          "title": "Tahap 2: setelah deploy sore, keranjang kosong",
+          "blocks": [
+            {
+              "t": "html",
+              "html": "<p>Kapasitas bukan satu-satunya hal yang bisa salah. Suatu sore kamu men-deploy versi baru, dan aplikasi di-restart. Pengguna melapor bahwa keranjang mereka kosong dan mereka harus login ulang. Riwayat pesanan mereka masih lengkap. Kenapa?</p><p>Aplikasi menyimpan keranjang dan sesi login di variabel dalam memori proses. Memori itu hilang saat proses berhenti.<sup class=\"fn\"><button type=\"button\" data-s=\"twelve-factor-app\" aria-label=\"Sumber 3\">3</button></sup> Pesanan ditulis ke tabel database, yang berjalan terpisah dari proses aplikasi. Karena itu pesanan selamat.</p><p><em>State</em> adalah data yang diingat aplikasi dari satu request ke request berikutnya, seperti isi keranjang. Aplikasi <em>stateless</em> tidak menyimpan state itu di dalam prosesnya. Aturannya: simpan semua yang harus bertahan di <em>backing service</em>, yaitu layanan di luar proses yang dipakai aplikasi, biasanya database.<sup class=\"fn\"><button type=\"button\" data-s=\"twelve-factor-app\" aria-label=\"Sumber 3\">3</button></sup> Kalau keranjang dan sesi masuk tabel, deploy berikutnya tidak mengosongkannya.</p><p>Harganya: tiap request yang butuh keranjang kini membaca database. Itu sedikit lebih lambat daripada membaca memori.</p><p>Memori tetap boleh dipakai untuk nilai sementara yang hanya dibutuhkan dalam satu request. Contohnya gambar yang sedang diubah ukurannya saat upload, sedangkan hasil akhirnya disimpan ke database. Kalau prosesnya mati di tengah, pengguna cukup mengulang upload.</p>"
+            }
+          ]
+        },
+        {
+          "title": "Lebih dalam",
+          "blocks": [
+            {
+              "t": "html",
+              "html": "<p>Rasio puncak tipikal untuk pengguna yang tersebar di seluruh dunia sekitar 1,6 sampai 1,7.<sup class=\"fn\"><button type=\"button\" data-s=\"robustperception-peak-to-mean-ratio\" aria-label=\"Sumber 2\">2</button></sup> Pengguna di satu zona waktu naik-turunnya lebih tajam, jadi angka 3 di atas adalah asumsi hati-hati. Ganti dengan angka dari grafik trafikmu sendiri.</p><p>Sebagai acuan di ujung atas: Stack Overflow menerima 209.420.973 request HTTP dalam satu hari di 2016.<sup class=\"fn\"><button type=\"button\" data-s=\"craver-stack-overflow-architecture-2016\" aria-label=\"Sumber 4\">4</button></sup> Dibagi 86.400 detik, itu rata-rata sekitar 2.400 per detik. Satu primary (database utama yang menerima tulisan) di tiap cluster mereka menanggung hampir seluruh beban, di perangkat keras besar dengan RAM 384 GB pada cluster pertama.<sup class=\"fn\"><button type=\"button\" data-s=\"craver-stack-overflow-architecture-2016\" aria-label=\"Sumber 4\">4</button></sup> Di depannya ada cache Redis dan 9 web server produksi.<sup class=\"fn\"><button type=\"button\" data-s=\"craver-stack-overflow-architecture-2016\" aria-label=\"Sumber 4\">4</button></sup> Jadi angka itu acuan beban request, bukan bukti bahwa satu mesin biasa cukup.</p><p>SQLite adalah database berupa satu file di dalam aplikasi. Patokannya: situs dengan kurang dari 100.000 <em>hit</em> per hari seharusnya berjalan baik, sebagai estimasi konservatif.<sup class=\"fn\"><button type=\"button\" data-s=\"sqlite-appropriate-uses\" aria-label=\"Sumber 5\">5</button></sup> Patokan itu khusus SQLite, dan &quot;hit&quot; belum tentu sama dengan satu request. SQLite hanya mengizinkan satu penulis pada satu waktu.<sup class=\"fn\"><button type=\"button\" data-s=\"sqlite-appropriate-uses\" aria-label=\"Sumber 5\">5</button></sup> Kalau beban tulisnya berat atau server aplikasinya banyak, pindah ke database client/server, yaitu proses database terpisah yang diakses lewat jaringan.<sup class=\"fn\"><button type=\"button\" data-s=\"sqlite-appropriate-uses\" aria-label=\"Sumber 5\">5</button></sup></p><p>File di disk lokal bisa bertahan di VPS (server virtual sewaan). Tetapi state lokal biasanya ikut terhapus saat lingkungan seperti PaaS atau container memindahkan proses ke mesin lain.<sup class=\"fn\"><button type=\"button\" data-s=\"twelve-factor-app\" aria-label=\"Sumber 3\">3</button></sup> Untuk sesi, datastore yang mendukung kedaluwarsa seperti Redis cocok dipakai.<sup class=\"fn\"><button type=\"button\" data-s=\"twelve-factor-app\" aria-label=\"Sumber 3\">3</button></sup></p>"
+            }
+          ]
+        }
+      ],
+      "sources": [
+        {
+          "id": "aws-startups-scaling-part1-primer",
+          "title": "Scaling on AWS Part I: A Primer",
+          "publisher": "AWS Startups Blog (Amazon Web Services)",
+          "url": "https://aws.amazon.com/blogs/startups/scaling-on-aws-part-1-a-primer/"
+        },
+        {
+          "id": "robustperception-peak-to-mean-ratio",
+          "title": "Do you know your peak-to-mean ratio?",
+          "publisher": "Robust Perception",
+          "url": "https://www.robustperception.io/do-you-know-your-peak-to-mean-ratio"
+        },
+        {
+          "id": "twelve-factor-app",
+          "title": "The Twelve-Factor App",
+          "publisher": "12factor.net (Heroku / Salesforce)",
+          "url": "https://12factor.net/"
+        },
+        {
+          "id": "craver-stack-overflow-architecture-2016",
+          "title": "Stack Overflow: The Architecture - 2016 Edition",
+          "publisher": "nickcraver.com (author's blog; mirrored in part on stackoverflow.blog)",
+          "url": "https://nickcraver.com/blog/2016/02/17/stack-overflow-the-architecture-2016-edition/"
+        },
+        {
+          "id": "sqlite-appropriate-uses",
+          "title": "Appropriate Uses For SQLite",
+          "publisher": "SQLite",
+          "url": "https://www.sqlite.org/whentouse.html"
+        }
+      ],
+      "attribution": null,
+      "questions": [
+        {
+          "id": "app-plus-database-q01",
+          "type": "estimate",
+          "difficulty": 2,
+          "prompt": "Sebuah aplikasi punya 30.000 pengguna aktif per hari, dan tiap pengguna rata-rata mengirim 50 request per hari. Penggunanya hampir semua berada di satu zona waktu, jadi kamu memakai peak-to-mean ratio 3. Berapa perkiraan RPS puncaknya?",
+          "answer": {
+            "min": 50,
+            "max": 54
+          },
+          "unit": "RPS",
+          "explanation": "30.000 x 50 = 1.500.000 request per hari; dibagi 86.400 detik sekitar 17,4 RPS rata-rata; dikali 3 sekitar 52 RPS. Kalau berhenti di rata-rata kamu mendapat 17,4, dan kalau membagi dengan 100.000 detik kamu mendapat 45."
+        },
+        {
+          "id": "app-plus-database-q02",
+          "type": "mcq",
+          "difficulty": 2,
+          "prompt": "Sebuah aplikasi menerima 5.000.000 request per hari dari pengguna yang tersebar di berbagai belahan dunia, sehingga trafiknya mengalir sepanjang hari. Dari pengujian (angka hipotetis), satu databasemu terbukti sanggup melayani 80 RPS. Dengan peak-to-mean ratio 1,7, apakah satu database itu masih cukup?",
+          "options": [
+            "Cukup, karena rata-rata harian sekitar 58 RPS, dan angka itu masih di bawah kapasitas 80 RPS",
+            "Belum cukup, karena puncak dengan rasio 1,7 sekitar 98 RPS, di atas kapasitas 80 RPS",
+            "Belum cukup, karena 5 juta request dibagi 8 jam kerja lalu dikali 1,7 sekitar 295 RPS",
+            "Cukup, karena rata-rata sekitar 58 RPS dibagi rasio 1,7 menjadi sekitar 34 RPS, di bawah 80"
+          ],
+          "answer": 1,
+          "explanation": "5.000.000 dibagi 86.400 detik sekitar 58 RPS rata-rata, dikali 1,7 menjadi sekitar 98 RPS puncak, lebih besar dari 80. Membandingkan rata-rata 58 RPS dengan kapasitas keliru karena database harus sanggup di jam puncak. Membagi dengan 8 jam salah karena trafik pengguna global tersebar sepanjang hari."
+        },
+        {
+          "id": "app-plus-database-q03",
+          "type": "mcq",
+          "difficulty": 3,
+          "prompt": "Setelah pengguna tumbuh, sebuah toko punya puncak 270 RPS, dan kapasitas terukur databasenya 300 RPS (angka hipotetis). Rata-rata hariannya sekitar 90 RPS. Apa langkah yang paling tepat dengan satu aplikasi dan satu database?",
+          "options": [
+            "Tetap di satu mesin, karena rata-rata hariannya hanya sekitar 90 RPS, jauh di bawah kapasitas 300 RPS",
+            "Tetap di satu mesin, karena puncak 270 RPS masih di bawah kapasitas terukur 300 RPS",
+            "Mulai pertimbangkan tahap berikutnya, karena puncak 270 RPS sudah dekat dengan kapasitas terukur 300 RPS",
+            "Mulai pertimbangkan tahap berikutnya, karena puncak 270 RPS masih harus dikali 3 menjadi sekitar 810 RPS"
+          ],
+          "answer": 2,
+          "explanation": "Puncak 270 RPS sudah sekitar 90% kapasitas terukur, dan satu mesin tidak lagi cukup saat puncak mendekati kapasitas. Membandingkan rata-rata 90 RPS dengan kapasitas keliru, karena puncaklah yang menentukan. Mengalikan puncak dengan 3 lagi menghitung rasio dua kali, karena 270 sudah termasuk rasio itu."
+        },
+        {
+          "id": "app-plus-database-q04",
+          "type": "match",
+          "difficulty": 1,
+          "prompt": "Cocokkan tiap langkah dalam hitungan kapasitas dengan operasinya.",
+          "pairs": [
+            [
+              "Pengguna aktif harian menjadi request per hari",
+              "Kalikan dengan rata-rata request per pengguna"
+            ],
+            ["Request per hari menjadi RPS rata-rata", "Bagi dengan jumlah detik dalam sehari"],
+            ["RPS rata-rata menjadi RPS puncak", "Kalikan dengan peak-to-mean ratio"],
+            [
+              "RPS puncak dibandingkan dengan kapasitas",
+              "Pakai kapasitas database yang sudah kamu ukur sendiri"
+            ]
+          ],
+          "explanation": "Urutannya pengguna, request per hari, RPS rata-rata, RPS puncak, lalu perbandingan dengan kapasitas. Kesalahan umum adalah melewatkan peak-to-mean ratio dan membandingkan rata-rata dengan kapasitas."
+        },
+        {
+          "id": "app-plus-database-q05",
+          "type": "estimate",
+          "difficulty": 2,
+          "prompt": "Monitoring sebuah situs mencatat 4.320.000 request dalam sehari, dan grafiknya menunjukkan puncak 120 RPS. Berapa peak-to-mean ratio situs itu?",
+          "answer": {
+            "min": 2.3,
+            "max": 2.5
+          },
+          "unit": "kali",
+          "explanation": "4.320.000 dibagi 86.400 detik tepat 50 RPS rata-rata, jadi rasionya 120 / 50 = 2,4. Kalau kamu membagi dengan 100.000 detik, rata-ratanya 43,2 dan rasionya 2,8. Nilai 2,4 lebih tinggi dari 1,6 sampai 1,7 untuk pengguna global, wajar kalau penggunanya terkonsentrasi di satu zona waktu."
+        },
+        {
+          "id": "app-plus-database-q06",
+          "type": "mcq",
+          "difficulty": 2,
+          "prompt": "Puncak hitunganmu 70 RPS, dan databasemu sudah terukur sanggup 300 RPS (angka hipotetis). Pemilik produk juga meminta layanan tetap jalan walaupun mesin yang menjalankannya rusak. Bagaimana kesimpulan yang tepat untuk satu aplikasi dan satu database?",
+          "options": [
+            "Cukup untuk volume dan untuk syarat layanan tetap jalan, karena puncak hanya seperempat kapasitas",
+            "Cukup untuk volume, dan syarat layanan tetap jalan terpenuhi asal kapasitas mesin dinaikkan dua kali lipat",
+            "Cukup untuk volume, dan syarat layanan tetap jalan terpenuhi asal aplikasi dibuat restart otomatis",
+            "Cukup untuk volume, tetapi syarat layanan tetap jalan saat mesin rusak butuh mesin cadangan"
+          ],
+          "answer": 3,
+          "explanation": "Volume 70 RPS jauh di bawah 300 RPS, tetapi dengan satu mesin satu kegagalan mematikan semuanya. Mesin yang lebih besar atau restart otomatis tidak membantu kalau mesinnya sendiri yang rusak."
+        },
+        {
+          "id": "app-plus-database-q07",
+          "type": "multi",
+          "difficulty": 1,
+          "prompt": "Aplikasimu berjalan sebagai satu proses dan di-restart saat deploy. Data mana yang masih ada setelah restart itu?",
+          "options": [
+            "Baris pesanan yang sudah ditulis aplikasi ke database",
+            "Isi keranjang yang disimpan aplikasi dalam dictionary",
+            "Jumlah pengunjung yang dihitung aplikasi dengan variabel global",
+            "Sesi login yang disimpan aplikasi di tabel sessions",
+            "Daftar produk terlaris yang dibangun dari database lalu disimpan di variabel"
+          ],
+          "answer": [0, 3],
+          "explanation": "Pesanan dan sesi ada di database, layanan yang terpisah dari proses aplikasi. Dictionary, variabel global, dan daftar produk terlaris tetap hidup di memori proses, jadi ikut hilang saat restart walaupun daftar itu dibangun dari database."
+        },
+        {
+          "id": "app-plus-database-q08",
+          "type": "mcq",
+          "difficulty": 2,
+          "prompt": "Setelah deploy, seorang pengguna melihat keranjangnya kosong, bahkan setelah halaman dimuat ulang. Ia tetap login dan riwayat pesanannya lengkap. Aplikasi berjalan sebagai satu proses, dan keranjang hanya kosong setelah deploy. Penyebab yang paling mungkin?",
+          "options": [
+            "Keranjang hanya ada di memori proses, sedangkan sesi dan pesanan ada di database",
+            "Browser menampilkan halaman lama dari cache, sehingga keranjangnya terlihat kosong",
+            "Batas koneksi database sudah tercapai sehingga query yang membaca keranjang gagal",
+            "Tabel keranjang belum diberi index sehingga query yang membacanya melewati batas waktu"
+          ],
+          "answer": 0,
+          "explanation": "Hanya keranjang yang kosong sementara sesi dan pesanan utuh, jadi keranjang berada di tempat yang terhapus saat restart, yaitu memori proses. Halaman lama dari cache browser tidak cocok, karena keranjang tetap kosong setelah dimuat ulang."
+        },
+        {
+          "id": "app-plus-database-q09",
+          "type": "mcq",
+          "difficulty": 2,
+          "prompt": "Proses aplikasi dirancang stateless, tetapi memorinya masih boleh dipakai untuk keperluan tertentu. Mana yang paling aman disimpan hanya di memori proses?",
+          "options": [
+            "Isi keranjang belanja pengguna yang belum checkout, karena pengguna bisa mengisinya lagi kalau hilang",
+            "Total ongkos kirim yang sedang dihitung dalam satu request checkout, karena hasil akhirnya ditulis ke database",
+            "Nomor urut pesanan terakhir, karena nilainya kecil dan mudah dibuat lagi kalau hilang",
+            "Penanda bahwa pengguna sudah login, karena pengguna tinggal login lagi kalau hilang"
+          ],
+          "answer": 1,
+          "explanation": "Ongkos kirim yang sedang dihitung hanya dipakai selama satu request, dan yang harus bertahan sudah ditulis ke database. Penanda login dibutuhkan di request berikutnya, jadi kalau hanya di memori, restart membuat semua pengguna logout."
+        },
+        {
+          "id": "app-plus-database-q10",
+          "type": "mcq",
+          "difficulty": 2,
+          "prompt": "Temanmu berkata bahwa satu aplikasi dengan satu database hanya cocok untuk proyek mainan, dan produk yang serius harus langsung memakai banyak server. Kapan satu aplikasi dan satu database justru masih tepat?",
+          "options": [
+            "Selama pengguna harian belum mencapai satu juta, berapa pun request yang dikirim tiap pengguna",
+            "Selama produknya masih tahap awal, berapa pun hasil hitungan puncak dan kapasitas terukurnya",
+            "Selama puncak hitunganmu masih jauh di bawah kapasitas terukur dan toko mati sesaat bisa diterima",
+            "Selama RPS rata-rata harian masih di bawah kapasitas terukur, tanpa perlu menghitung puncaknya"
+          ],
+          "answer": 2,
+          "explanation": "Keputusan bergantung pada dua hal: puncak harus jauh di bawah kapasitas terukur, dan satu kegagalan mesin tidak boleh terlalu mahal. Jumlah pengguna saja tidak menentukan, karena beban ditentukan oleh request per detik."
+        }
+      ],
+      "lab": null
+    },
+    {
+      "id": "indexes-query-basics",
+      "title": "Index dan dasar optimasi query",
+      "prerequisites": ["app-plus-database"],
+      "objectives": [
+        "Bisa membaca output EXPLAIN dan menentukan apakah sebuah query memakai index atau full scan",
+        "Bisa memilih kolom yang layak diberi index untuk sebuah query yang lambat",
+        "Bisa menjelaskan biaya index pada operasi tulis"
+      ],
+      "sections": [
+        {
+          "title": "Pengantar",
+          "blocks": [
+            {
+              "t": "html",
+              "html": "<p>Index membuat database menemukan baris tanpa membaca seluruh tabel, tetapi setiap index membuat tulisan lebih mahal. Jadi beri index hanya pada kolom yang dipakai query lambatmu.</p><p>Lanjutkan toko online dari lesson sebelumnya. Puncak trafiknya masih jauh di bawah kapasitas terukur, tetapi halaman &quot;pesanan saya&quot; mulai lambat. Query-nya:</p><pre><code>SELECT * FROM orders WHERE customer_id = 42;</code></pre><p>Misalkan tabel <code>orders</code> berisi 2.000.000 baris, dan pelanggan 42 hanya punya 30 pesanan. Tanpa index, database membaca tabel dari baris pertama sampai terakhir. Itu disebut <em>full scan</em>. Waktunya naik sebanding dengan ukuran tabel: baris sepuluh kali lipat berarti waktu sepuluh kali lipat.<sup class=\"fn\"><button type=\"button\" data-s=\"use-the-index-luke\" aria-label=\"Sumber 1\">1</button></sup> Saat data masih sedikit kamu tidak merasakannya.</p>"
+            }
+          ]
+        },
+        {
+          "title": "Tahap 1: baca rencana query",
+          "blocks": [
+            {
+              "t": "html",
+              "html": "<p>Sebelum menambah apa pun, lihat cara database menjalankan query itu. Perintah <em>EXPLAIN</em> menampilkan rencananya.<sup class=\"fn\"><button type=\"button\" data-s=\"pg-docs-using-explain\" aria-label=\"Sumber 2\">2</button></sup> Contoh di bawah memakai format PostgreSQL.</p><pre><code>EXPLAIN SELECT * FROM orders WHERE customer_id = 42;\n\nSeq Scan on orders  (cost=...)\n  Filter: (customer_id = 42)</code></pre><p><code>Seq Scan</code> berarti full scan. Angka <code>cost</code> memakai satuan sembarang milik database, bukan milidetik.<sup class=\"fn\"><button type=\"button\" data-s=\"pg-docs-using-explain\" aria-label=\"Sumber 2\">2</button></sup> Pakai angka itu untuk membandingkan dua rencana di database yang sama, bukan untuk membaca waktu.</p><p>Sekarang buat index pada kolom itu:</p><pre><code>CREATE INDEX idx_orders_customer ON orders (customer_id);</code></pre><p><em>Index</em> adalah struktur terpisah yang menyimpan nilai kolom secara terurut, beserta penunjuk ke baris tabelnya.<sup class=\"fn\"><button type=\"button\" data-s=\"use-the-index-luke\" aria-label=\"Sumber 1\">1</button></sup> Database menuruni struktur itu langsung ke nilai 42 dan hanya mengambil 30 baris. Jalankan EXPLAIN lagi, dan rencananya berubah:</p><pre><code>Index Scan using idx_orders_customer on orders  (cost=...)\n  Index Cond: (customer_id = 42)</code></pre><p>Database memutuskan per query apakah index lebih murah daripada full scan.<sup class=\"fn\"><button type=\"button\" data-s=\"pg-docs-indexes-intro\" aria-label=\"Sumber 3\">3</button></sup> Karena itu <code>Seq Scan</code> kadang benar. Pada tabel yang sangat kecil, full scan bisa menang.<sup class=\"fn\"><button type=\"button\" data-s=\"pg-docs-using-explain\" aria-label=\"Sumber 2\">2</button></sup> Hal yang sama berlaku bila query memang butuh sebagian besar baris.<sup class=\"fn\"><button type=\"button\" data-s=\"mysql-84-optimization-indexes\" aria-label=\"Sumber 4\">4</button></sup></p>"
+            }
+          ]
+        },
+        {
+          "title": "Tahap 2: pilih kolom yang layak",
+          "blocks": [
+            {
+              "t": "html",
+              "html": "<p>Beri index pada kolom yang diuji oleh WHERE di query yang lambat.<sup class=\"fn\"><button type=\"button\" data-s=\"mysql-84-optimization-indexes\" aria-label=\"Sumber 4\">4</button></sup> Jangan beri index pada semua kolom. Index yang tidak perlu memakai ruang dan membuat database lebih lama memilih rencana.<sup class=\"fn\"><button type=\"button\" data-s=\"mysql-84-optimization-indexes\" aria-label=\"Sumber 4\">4</button></sup></p><p>Kolom yang <em>selektif</em>, yaitu menyisakan sedikit baris, paling berguna.<sup class=\"fn\"><button type=\"button\" data-s=\"mysql-84-optimization-indexes\" aria-label=\"Sumber 4\">4</button></sup> <code>customer_id</code> menyisakan 30 dari 2.000.000 baris. Kolom <code>status</code> dengan tiga nilai yang tersebar merata menyisakan sekitar sepertiga tabel, jadi sendirian ia jarang layak diberi index.</p><p>Bagaimana kalau satu <code>customer_id</code> punya puluhan ribu pesanan, tetapi hanya sedikit yang berstatus <code>open</code>? Query yang memfilter keduanya butuh satu <em>index multi-kolom</em> pada <code>(customer_id, status)</code>. Index ini terurut menurut kolom pertama, lalu kolom kedua di dalam nilai yang sama.<sup class=\"fn\"><button type=\"button\" data-s=\"use-the-index-luke\" aria-label=\"Sumber 1\">1</button></sup> Ia hanya terpakai mulai dari kolom paling kiri.<sup class=\"fn\"><button type=\"button\" data-s=\"mysql-84-optimization-indexes\" aria-label=\"Sumber 4\">4</button></sup> Query yang hanya memfilter <code>customer_id</code> tetap bisa memakainya, tetapi query yang hanya memfilter <code>status</code> umumnya jatuh ke full scan.<sup class=\"fn\"><button type=\"button\" data-s=\"use-the-index-luke\" aria-label=\"Sumber 1\">1</button></sup></p>"
+            }
+          ]
+        },
+        {
+          "title": "Tahap 3: harga di sisi tulis",
+          "blocks": [
+            {
+              "t": "html",
+              "html": "<p>Index adalah salinan data yang harus tetap terurut. Karena itu INSERT, UPDATE, dan DELETE umumnya ikut memperbarui index.<sup class=\"fn\"><button type=\"button\" data-s=\"mysql-84-optimization-indexes\" aria-label=\"Sumber 4\">4</button></sup> Pesanan baru kini ditulis ke tabel dan ke setiap index-nya. Jumlah index adalah faktor utama kecepatan insert.<sup class=\"fn\"><button type=\"button\" data-s=\"use-the-index-luke\" aria-label=\"Sumber 1\">1</button></sup> UPDATE yang mengubah kolom ber-index ikut memperbarui index itu.<sup class=\"fn\"><button type=\"button\" data-s=\"use-the-index-luke\" aria-label=\"Sumber 1\">1</button></sup></p><p>Tabel yang lebih sering dibaca daripada ditulis, seperti riwayat pesanan, biasanya sepadan dengan indexnya. Tabel log yang menerima tulisan terus-menerus sebaiknya punya index sedikit. Index yang tidak pernah dipakai tetap membayar biaya tulis, jadi hapus.<sup class=\"fn\"><button type=\"button\" data-s=\"pg-docs-indexes-intro\" aria-label=\"Sumber 3\">3</button></sup></p><p>Urutan kerjanya: temukan query yang lambat, baca EXPLAIN-nya, lalu tambah satu index. Setelah itu jalankan EXPLAIN lagi untuk memastikan index itu benar-benar terpakai.<sup class=\"fn\"><button type=\"button\" data-s=\"mysql-84-optimization-indexes\" aria-label=\"Sumber 4\">4</button></sup></p>"
+            }
+          ]
+        },
+        {
+          "title": "Lebih dalam",
+          "blocks": [
+            {
+              "t": "html",
+              "html": "<p>Kebanyakan jenis index di MySQL disimpan sebagai B-tree.<sup class=\"fn\"><button type=\"button\" data-s=\"mysql-84-optimization-indexes\" aria-label=\"Sumber 4\">4</button></sup> Untuk jutaan baris, pohon seperti itu hanya beberapa level.<sup class=\"fn\"><button type=\"button\" data-s=\"use-the-index-luke\" aria-label=\"Sumber 1\">1</button></sup> Setiap insert bisa memecah node dan menjaga pohon tetap seimbang, dan itulah biaya tulisnya.<sup class=\"fn\"><button type=\"button\" data-s=\"use-the-index-luke\" aria-label=\"Sumber 1\">1</button></sup></p><p>Index Scan belum tentu cepat. Setelah menuruni pohon, database mengikuti rantai leaf lalu mengambil tiap baris dari tabel, dan dua langkah itu bisa menyentuh banyak blok.<sup class=\"fn\"><button type=\"button\" data-s=\"use-the-index-luke\" aria-label=\"Sumber 1\">1</button></sup> Untuk hasil di tengah-tengah, PostgreSQL punya <em>Bitmap Index Scan</em>, jalan tengah antara Index Scan dan Seq Scan.<sup class=\"fn\"><button type=\"button\" data-s=\"pg-docs-using-explain\" aria-label=\"Sumber 2\">2</button></sup></p><p>Sebuah kondisi hanya terbantu bila berbentuk kolom ber-index, operator yang didukung index, dan nilai yang tetap selama query.<sup class=\"fn\"><button type=\"button\" data-s=\"pg-docs-indexes-intro\" aria-label=\"Sumber 3\">3</button></sup> Di MySQL, membandingkan kolom string dengan angka bisa mematikan pemakaian index.<sup class=\"fn\"><button type=\"button\" data-s=\"mysql-84-optimization-indexes\" aria-label=\"Sumber 4\">4</button></sup></p><p>Detail pembaruan index saat UPDATE dan pembersihannya saat DELETE berbeda antar engine.<sup class=\"fn\"><button type=\"button\" data-s=\"use-the-index-luke\" aria-label=\"Sumber 1\">1</button></sup> Jadi ukur, jangan menebak.</p><p>Label rencana berbeda antar database. <code>type: const</code> di MySQL berarti pencarian unik lewat index, <code>type: ref</code> pencarian lewat index yang bisa menghasilkan beberapa baris.<sup class=\"fn\"><button type=\"button\" data-s=\"use-the-index-luke\" aria-label=\"Sumber 1\">1</button></sup></p><p>EXPLAIN ANALYZE benar-benar menjalankan query. Untuk INSERT, UPDATE, atau DELETE, bungkus dalam transaksi yang di-rollback.<sup class=\"fn\"><button type=\"button\" data-s=\"pg-docs-using-explain\" aria-label=\"Sumber 2\">2</button></sup> Perintah ANALYZE (bukan EXPLAIN ANALYZE) memperbarui statistik tabel; jalankan secara rutin agar statistik yang dipakai database untuk memilih rencana tetap berguna.<sup class=\"fn\"><button type=\"button\" data-s=\"pg-docs-indexes-intro\" aria-label=\"Sumber 3\">3</button></sup></p><p>Di PostgreSQL, CREATE INDEX biasa memblokir tulisan ke tabel selama index dibangun, dan pembacaan tetap jalan.<sup class=\"fn\"><button type=\"button\" data-s=\"pg-docs-indexes-intro\" aria-label=\"Sumber 3\">3</button></sup> Ada varian concurrent yang menghindarinya dengan harga tertentu.<sup class=\"fn\"><button type=\"button\" data-s=\"pg-docs-indexes-intro\" aria-label=\"Sumber 3\">3</button></sup></p>"
+            }
+          ]
+        }
+      ],
+      "sources": [
+        {
+          "id": "use-the-index-luke",
+          "title": "Use The Index, Luke: SQL Indexing and Tuning e-Book",
+          "publisher": "winand.at",
+          "url": "https://use-the-index-luke.com/"
+        },
+        {
+          "id": "pg-docs-using-explain",
+          "title": "PostgreSQL 18 Documentation: 14.1. Using EXPLAIN",
+          "publisher": "PostgreSQL Global Development Group",
+          "url": "https://www.postgresql.org/docs/current/using-explain.html"
+        },
+        {
+          "id": "pg-docs-indexes-intro",
+          "title": "PostgreSQL 18 Documentation: Chapter 11. Indexes (11.1 Introduction)",
+          "publisher": "PostgreSQL Global Development Group",
+          "url": "https://www.postgresql.org/docs/current/indexes-intro.html"
+        },
+        {
+          "id": "mysql-84-optimization-indexes",
+          "title": "MySQL 8.4 Reference Manual: 10.3 Optimization and Indexes",
+          "publisher": "Oracle (MySQL)",
+          "url": "https://dev.mysql.com/doc/refman/8.4/en/optimization-indexes.html"
+        }
+      ],
+      "attribution": null,
+      "questions": [
+        {
+          "id": "indexes-query-basics-q01",
+          "type": "mcq",
+          "difficulty": 1,
+          "prompt": "EXPLAIN untuk `SELECT * FROM users WHERE email = 'a@x.id'` menampilkan `Seq Scan on users` dengan baris `Filter: (email = 'a@x.id')`. Apa arti rencana itu?",
+          "options": [
+            "Database memakai index pada email, lalu Filter menyaring hasilnya sekali lagi",
+            "Database sedang membangun index pada email sambil menjalankan query itu",
+            "Database membaca baris users satu per satu dan memeriksa email pada tiap baris",
+            "Database membaca tabel sekali, lalu menyimpan hasilnya untuk query email berikutnya"
+          ],
+          "answer": 2,
+          "explanation": "Seq Scan berarti full scan: setiap baris diperiksa terhadap kondisi di Filter. Index Scan adalah tanda index terpakai, jadi pilihan pertama keliru."
+        },
+        {
+          "id": "indexes-query-basics-q02",
+          "type": "mcq",
+          "difficulty": 2,
+          "prompt": "Tabel `settings` hanya berisi 12 baris dan punya index pada kolom `name`. EXPLAIN untuk `WHERE name = 'theme'` tetap menampilkan Seq Scan. Apa kesimpulan yang paling tepat?",
+          "options": [
+            "Rencana itu wajar, sebab pada tabel sekecil itu full scan bisa lebih murah dari index",
+            "Index-nya rusak atau belum selesai dibangun, sehingga perlu dibuat ulang agar mau dipakai",
+            "Index tidak terpakai karena kolom name bertipe teks, sehingga tipenya perlu diubah",
+            "Rencana itu salah, sebab database harus memakai setiap index yang tersedia"
+          ],
+          "answer": 0,
+          "explanation": "Database memilih per query antara full scan dan index, dan pada tabel yang sangat kecil full scan bisa menang. Menganggap index pasti dipakai (pilihan terakhir) membuatmu mengejar masalah yang tidak ada."
+        },
+        {
+          "id": "indexes-query-basics-q03",
+          "type": "mcq",
+          "difficulty": 2,
+          "prompt": "Sebelum index dibuat, EXPLAIN menampilkan `Seq Scan ... (cost=0.00..1693.00 ...)`. Sesudahnya, `Index Scan ... (cost=0.43..8.45 ...)`. (angka contoh). Apa yang bisa kamu simpulkan dari dua angka itu saja?",
+          "options": [
+            "Waktu query turun dari sekitar 1693 ms menjadi sekitar 8 ms, sesuai angka cost",
+            "Planner memperkirakan rencana baru jauh lebih murah, tetapi waktu nyata belum terlihat di sini",
+            "Beban database turun sekitar 99,5%, karena cost menghitung semua query di tabel itu",
+            "Rencana baru belum tentu lebih murah, karena cost kedua rencana memakai satuan yang berbeda satu sama lain"
+          ],
+          "answer": 1,
+          "explanation": "Cost memakai satuan sembarang milik planner dan membandingkan dua rencana di database yang sama. Waktu nyata baru terlihat dengan EXPLAIN ANALYZE, jadi membaca cost sebagai milidetik (pilihan pertama) keliru."
+        },
+        {
+          "id": "indexes-query-basics-q04",
+          "type": "mcq",
+          "difficulty": 2,
+          "prompt": "Tabel `users` berisi 1.000.000 baris, dan query lambatnya `WHERE email = ?`. Setiap pengguna punya email berbeda. Kolom `is_active` hanya bernilai true atau false. Index mana yang paling layak ditambahkan lebih dulu?",
+          "options": [
+            "Index pada is_active, karena kolom itu tampil di hampir semua query pengguna",
+            "Index pada setiap kolom users, karena query berikutnya juga akan membutuhkan kolom-kolom itu",
+            "Index pada email, karena kolom itu menyisakan paling sedikit baris per pencarian",
+            "Belum perlu index apa pun, karena satu juta baris masih cepat dibaca penuh"
+          ],
+          "answer": 2,
+          "explanation": "Kolom yang dites oleh WHERE dan menyisakan sedikit baris paling berguna. Index pada kolom dua nilai menyisakan banyak baris, dan index pada semua kolom menambah biaya tulis tanpa dipakai."
+        },
+        {
+          "id": "indexes-query-basics-q05",
+          "type": "multi",
+          "difficulty": 3,
+          "prompt": "Sebuah tabel hanya punya satu index multi-kolom pada (customer_id, status). Query mana yang bisa memakai index itu untuk mencari barisnya secara efisien? Pilih semua yang benar.",
+          "options": [
+            "WHERE customer_id = 42",
+            "WHERE status = 'paid'",
+            "WHERE customer_id = 42 AND status = 'paid'",
+            "WHERE status = 'paid' AND created_at > '2026-01-01'"
+          ],
+          "answer": [0, 2],
+          "explanation": "Index multi-kolom hanya terpakai mulai dari kolom paling kiri, yaitu customer_id. Query yang syaratnya dimulai dari status tidak bisa memakai pohon index dan jatuh ke full scan."
+        },
+        {
+          "id": "indexes-query-basics-q06",
+          "type": "mcq",
+          "difficulty": 3,
+          "prompt": "Tabel `orders` menerima banyak INSERT. Satu `customer_id` bisa punya puluhan ribu pesanan, tetapi hanya sekitar dua puluh yang berstatus 'open'. Dua query lambat sering berjalan: `WHERE customer_id = ?` dan `WHERE customer_id = ? AND status = 'open'`. Rancangan index mana yang paling masuk akal?",
+          "options": [
+            "Dua index terpisah, satu pada customer_id dan satu pada status, supaya tiap kolom punya index sendiri",
+            "Satu index (status, customer_id), karena kolom dengan nilai paling sedikit sebaiknya di depan",
+            "Satu index pada customer_id saja, karena query kedua cukup terbantu olehnya",
+            "Satu index (customer_id, status), karena melayani kedua query dengan satu index saja"
+          ],
+          "answer": 3,
+          "explanation": "Index (customer_id, status) melayani query pertama lewat kolom kiri, dan query kedua menyempitkan puluhan ribu baris menjadi sekitar dua puluh. Index customer_id saja membiarkan query kedua membaca puluhan ribu baris, dan index (status, customer_id) tidak bisa melayani query pertama karena syaratnya tidak dimulai dari kolom paling kiri."
+        },
+        {
+          "id": "indexes-query-basics-q07",
+          "type": "mcq",
+          "difficulty": 2,
+          "prompt": "Tabel `event_log` menerima ribuan INSERT per detik dan hampir tidak pernah dibaca. Tabel itu punya delapan index yang dibuat untuk jaga-jaga. Apa yang terjadi pada sisi tulisnya, dan apa langkah yang masuk akal?",
+          "options": [
+            "Index tidak memengaruhi INSERT karena hanya dipakai saat SELECT, jadi delapan index aman",
+            "Tiap INSERT memperbarui kedelapan index, jadi hapus index yang tidak dipakai query",
+            "Tiap INSERT hanya memperbarui satu index yang dipilih database, jadi biayanya tetap kecil",
+            "Tiap INSERT melambat, jadi tambah index kesembilan pada kolom waktu agar tulisan lebih cepat"
+          ],
+          "answer": 1,
+          "explanation": "Setiap index harus diperbarui pada setiap INSERT, jadi delapan index berarti sembilan tempat penulisan dengan tabelnya. Mengira index hanya berpengaruh pada SELECT (pilihan pertama) mengabaikan biaya ini."
+        },
+        {
+          "id": "indexes-query-basics-q08",
+          "type": "estimate",
+          "difficulty": 2,
+          "prompt": "Tabel `orders` punya index pada primary key (dibuat otomatis) dan tiga index lain. Kamu meng-INSERT 1.000 pesanan baru. Berapa total entri yang harus ditulis ke semua index, tidak termasuk baris tabelnya?",
+          "answer": {
+            "min": 3900,
+            "max": 4100
+          },
+          "unit": "entri index",
+          "explanation": "Tiap pesanan menambah satu entri di setiap index: 4 index kali 1.000 pesanan menjadi 4.000. Kalau kamu lupa index primary key, hasilnya 3.000, dan kalau hanya menghitung baris tabel, hasilnya 1.000."
+        },
+        {
+          "id": "indexes-query-basics-q09",
+          "type": "mcq",
+          "difficulty": 2,
+          "prompt": "Kolom `status` pada tabel `orders` punya index. Sebuah job mengubah `status` ribuan pesanan per menit, dan tidak ada query SELECT yang memfilter `status`. Apa dampak index itu pada job tersebut, dan apa langkah yang masuk akal?",
+          "options": [
+            "Tidak ada dampak, karena index hanya dipakai oleh SELECT",
+            "Index membuat UPDATE lebih cepat, karena database langsung menemukan barisnya",
+            "Tiap perubahan status ikut memperbarui index itu, jadi pertimbangkan menghapusnya",
+            "Hanya INSERT yang terpengaruh index, jadi job UPDATE aman"
+          ],
+          "answer": 2,
+          "explanation": "UPDATE yang mengubah kolom ber-index ikut memperbarui index itu. Index yang tidak membantu query mana pun hanya menambah biaya tulis, sehingga layak dihapus. Anggapan bahwa index hanya memengaruhi pembacaan (pilihan pertama dan keempat) mengabaikan biaya ini."
+        }
+      ],
+      "lab": {
+        "id": "indexes-query-basics-lab",
+        "title": "Index untuk halaman pesanan",
+        "goal": "Halaman pesanan di toko online ini lambat sejak tabel pesanan membesar, sementara pesanan baru terus masuk. Turunkan latency p99 ke bawah 300 ms dan jaga beban database di bawah 70% tanpa mengubah jumlah koneksi database.\n",
+        "mode": "tune",
+        "difficulty": 2,
+        "duration_min": 15,
+        "illustrative": true,
+        "illustrative_note": "Simulator belum memodelkan kolom atau jenis index. Parameter jumlah index di lab ini menyederhanakan keadaan: index pertama dianggap dipasang pada kolom yang dipakai query lambat, dan index berikutnya hanya menambah biaya tulis. Angka dan bentuk kurvanya ilustrasi, bukan ukuran database nyata.",
+        "topology": {
+          "nodes": [
+            {
+              "id": "users",
+              "type": "client",
+              "params": {
+                "timeout_ms": 2000,
+                "retries": 0
+              }
+            },
+            {
+              "id": "app",
+              "type": "api-server",
+              "params": {
+                "instances": 2,
+                "threads": 16,
+                "service_ms": 5
+              }
+            },
+            {
+              "id": "db",
+              "type": "db",
+              "params": {
+                "pool": 4,
+                "read_ms": 20,
+                "write_ms": 30,
+                "index_count": 0
+              }
+            }
+          ],
+          "edges": [
+            ["users", "app"],
+            ["app", "db"]
+          ]
+        },
+        "traffic": {
+          "read_share": 0.7,
+          "schedule": [
+            {
+              "at_s": 0,
+              "rate": 50
+            },
+            {
+              "at_s": 120,
+              "rate": 90
+            }
+          ]
+        },
+        "allowed_edits": [
+          {
+            "node": "db",
+            "param": "index_count",
+            "min": 0,
+            "max": 6
+          }
+        ],
+        "targets": [
+          {
+            "id": "latency-halaman-pesanan",
+            "metric": "latency_ms",
+            "window": {
+              "from_s": 180,
+              "to_s": 600
+            },
+            "aggregate": "p99",
+            "op": "<=",
+            "value": 300,
+            "feedback_fail": "Latency p99 masih di atas 300 ms: sebagian query masih terlalu lama.",
+            "feedback_pass": "Latency p99 sudah di bawah 300 ms."
+          },
+          {
+            "id": "db-tidak-jenuh",
+            "metric": "utilization",
+            "node": "db",
+            "window": {
+              "from_s": 180,
+              "to_s": 600
+            },
+            "aggregate": "mean",
+            "op": "<=",
+            "value": 0.7,
+            "feedback_fail": "Database masih terlalu sibuk di atas 70% saat jam ramai.",
+            "feedback_pass": "Beban database terkendali."
+          },
+          {
+            "id": "tetap-sukses",
+            "metric": "error_rate",
+            "window": {
+              "from_s": 180,
+              "to_s": 600
+            },
+            "aggregate": "mean",
+            "op": "<=",
+            "value": 0.01,
+            "feedback_fail": "Terlalu banyak permintaan gagal.",
+            "feedback_pass": "Hampir semua permintaan berhasil."
+          }
+        ],
+        "structural_rules": [
+          {
+            "id": "pool-tetap",
+            "predicate": "param-unchanged",
+            "args": {
+              "node": "db",
+              "param": "pool"
+            },
+            "feedback_fail": "Jumlah koneksi database tidak boleh diubah; cari cara lain.",
+            "feedback_pass": "Jumlah koneksi database tidak diubah."
+          }
+        ],
+        "hints": [
+          {
+            "tier": 1,
+            "text": "Bandingkan grafik latency dan grafik beban database: bacaan lambat, dan perhatikan juga apa yang terjadi pada tulisan."
+          },
+          {
+            "tier": 2,
+            "text": "Perhatikan apa yang dilakukan database setiap ada bacaan, dan apa yang dilakukannya setiap ada tulisan baru."
+          },
+          {
+            "tier": 3,
+            "text": "Tanpa index, tiap bacaan memeriksa seluruh tabel. Tiap index tambahan harus diperbarui pada setiap tulisan, padahal tidak semuanya dipakai query lambat."
+          }
+        ],
+        "reference_solution": [
+          {
+            "node": "db",
+            "param": "index_count",
+            "value": 1
+          }
+        ],
+        "wrong_answers": [
+          {
+            "edits": [
+              {
+                "node": "db",
+                "param": "index_count",
+                "value": 0
+              }
+            ],
+            "reason": "Tanpa index, bacaan masih memeriksa seluruh tabel, jadi latency p99 tetap tinggi."
+          },
+          {
+            "edits": [
+              {
+                "node": "db",
+                "param": "index_count",
+                "value": 6
+              }
+            ],
+            "brute_force": true,
+            "reason": "Enam index memperlambat setiap tulisan dan membuat database jenuh, padahal hanya satu index yang membantu query lambat."
+          }
+        ],
+        "debrief": "Index pada kolom yang dipakai query lambat membuat bacaan tidak lagi memeriksa seluruh tabel. Index tambahan tidak membantu query itu, tetapi tetap harus diperbarui pada setiap INSERT, UPDATE, dan DELETE. Karena itu jumlah index terbaik bukan yang terbanyak: tambah index untuk query yang terbukti lambat, lalu ukur lagi. Di database nyata, pilihan kolom dan urutannya memakai EXPLAIN, tidak hanya jumlah index.\n"
+      }
+    },
+    {
+      "id": "connection-pooling",
+      "title": "Connection pooling",
+      "prerequisites": ["app-plus-database"],
+      "objectives": [
+        "Bisa menjelaskan mengapa membuka koneksi database baru di setiap request memboroskan sumber daya",
+        "Bisa menghitung ukuran pool yang masuk akal dari jumlah core, beban query, dan batas koneksi database, lalu memvalidasinya dengan pengukuran",
+        "Bisa mendiagnosis gejala pool yang habis (request menunggu koneksi)"
+      ],
+      "sections": [
+        {
+          "title": "Pengantar",
+          "blocks": [
+            {
+              "t": "html",
+              "html": "<p>Membuka koneksi database baru di setiap request memboroskan waktu dan kerja server. Karena itu aplikasi menyimpan beberapa koneksi yang sudah terbuka dan memakainya bergantian. Ukuran simpanan itu sebaiknya kecil dan dihitung, bukan sebesar mungkin.</p><p>Lanjutkan toko online dari lesson sebelumnya, dengan puncak sekitar 70 RPS. Awalnya setiap request membuka koneksi baru ke PostgreSQL. Biayanya terdiri dari negosiasi enkripsi (TLS), latensi jaringan, lalu kerja PostgreSQL sendiri.<sup class=\"fn\"><button type=\"button\" data-s=\"freund-connection-scalability-2020\" aria-label=\"Sumber 1\">1</button></sup> PostgreSQL melayani tiap koneksi dengan satu proses khusus, yang dimulai saat koneksi diminta.<sup class=\"fn\"><button type=\"button\" data-s=\"pg-docs-connect-estab\" aria-label=\"Sumber 2\">2</button></sup> Semua biaya itu dibayar ulang di setiap request, lalu dibuang.</p>"
+            }
+          ]
+        },
+        {
+          "title": "Tahap 1: pakai pool",
+          "blocks": [
+            {
+              "t": "html",
+              "html": "<p><em>Connection pool</em> adalah sekumpulan koneksi yang tetap terbuka. Request meminjam satu koneksi, memakainya, lalu mengembalikannya. Biaya pembukaan tidak dibayar lagi.<sup class=\"fn\"><button type=\"button\" data-s=\"brandur-postgres-connections-2018\" aria-label=\"Sumber 3\">3</button></sup></p>"
+            }
+          ]
+        },
+        {
+          "title": "Tahap 2: berapa ukurannya?",
+          "blocks": [
+            {
+              "t": "html",
+              "html": "<p>Pool besar terasa aman, tetapi database punya sumber daya terbatas. Menambah koneksi menaikkan <em>throughput</em> (jumlah request yang selesai per detik) sampai sumber daya itu penuh, lalu throughput turun.<sup class=\"fn\"><button type=\"button\" data-s=\"pg-wiki-number-of-connections\" aria-label=\"Sumber 4\">4</button></sup> Saat database penuh, transaksi yang antre sering selesai lebih cepat daripada yang dipaksa jalan bersamaan.<sup class=\"fn\"><button type=\"button\" data-s=\"pg-wiki-number-of-connections\" aria-label=\"Sumber 4\">4</button></sup> Jadi kelebihan pekerjaan sebaiknya antre di pool.</p><p>Mulai dari kebutuhan toko. Menurut <em>Little's law</em>, koneksi yang terpakai rata-rata sama dengan RPS dikali lama satu request memegang koneksi.<sup class=\"fn\"><button type=\"button\" data-s=\"brooker-telling-stories-littles-law\" aria-label=\"Sumber 5\">5</button></sup> Misalkan puncak 70 RPS dan tiap request memegang koneksi 50 ms (angka contoh): 70 × 0,05 = 3,5 koneksi. Tambahkan sedikit ruang untuk lonjakan.</p><p>Lalu acuan sehat untuk database. Database toko berjalan di mesin 4 core dengan satu disk. Titik awal untuk koneksi yang aktif bekerja adalah 2 × jumlah core ditambah jumlah disk.<sup class=\"fn\"><button type=\"button\" data-s=\"pg-wiki-number-of-connections\" aria-label=\"Sumber 4\">4</button></sup> Untuk mesin ini hasilnya 9.<sup class=\"fn\"><button type=\"button\" data-s=\"hikaricp-about-pool-sizing\" aria-label=\"Sumber 6\">6</button></sup> Itu hanya titik awal, jadi uji beban di sekitarnya.<sup class=\"fn\"><button type=\"button\" data-s=\"hikaricp-about-pool-sizing\" aria-label=\"Sumber 6\">6</button></sup></p><p>Kebutuhan 3,5 ada di bawah acuan 9, jadi pool untuk seluruh toko yang masuk akal ada di antara 4 dan 9 koneksi. Angka 4 hanya batas minimum: pada kebutuhan 3,5 pool itu hampir penuh.</p>"
+            }
+          ]
+        },
+        {
+          "title": "Tahap 3: banyak proses dan batas server",
+          "blocks": [
+            {
+              "t": "html",
+              "html": "<p>Server aplikasi sering menjalankan beberapa proses, dan pool biasanya milik satu proses.<sup class=\"fn\"><button type=\"button\" data-s=\"brandur-postgres-connections-2018\" aria-label=\"Sumber 3\">3</button></sup> Toko menjalankan 3 proses. Angka tadi berlaku untuk seluruh toko, jadi ambil batas atasnya, 9, demi ruang lonjakan, lalu bagi tiga: pool 3 koneksi per proses.</p><p>Server juga punya batas. PostgreSQL membatasi koneksi lewat <code>max_connections</code>, umumnya 100, dan secara bawaan 3 di antaranya dicadangkan untuk admin database.<sup class=\"fn\"><button type=\"button\" data-s=\"pg-docs-connections\" aria-label=\"Sumber 7\">7</button></sup> Tersisa 97 slot, jadi total 9 aman. Hitung juga saat deploy: proses baru bisa menyala sebelum yang lama berhenti,<sup class=\"fn\"><button type=\"button\" data-s=\"brandur-postgres-connections-2018\" aria-label=\"Sumber 3\">3</button></sup> jadi 3 proses lama dan 3 proses baru bisa hidup bersamaan, dengan total sementara 6 × 3 = 18, masih jauh di bawah 97.</p><p>Terakhir, ukur dengan uji beban yang mirip produksi.<sup class=\"fn\"><button type=\"button\" data-s=\"hikaricp-about-pool-sizing\" aria-label=\"Sumber 6\">6</button></sup> Ubah ukuran pool sedikit demi sedikit, lalu lihat apakah latency dan error membaik.<sup class=\"fn\"><button type=\"button\" data-s=\"pg-wiki-number-of-connections\" aria-label=\"Sumber 4\">4</button></sup></p>"
+            }
+          ]
+        },
+        {
+          "title": "Tahap 4: pool habis",
+          "blocks": [
+            {
+              "t": "html",
+              "html": "<p>Misalkan saat promo halaman checkout melambat, lalu sebagian request gagal. Log berisi pesan bahwa koneksi tidak didapat sebelum batas waktu. Itu <em>pool habis</em>: semua koneksi sedang dipinjam, sehingga request berikutnya menunggu, dan umumnya gagal bila batas waktunya lewat.<sup class=\"fn\"><button type=\"button\" data-s=\"heroku-concurrency-database-connections\" aria-label=\"Sumber 8\">8</button></sup></p><p>Menunggu sebentar itu normal. Yang berbahaya adalah antrean yang terus tumbuh. Pantau jumlah request yang menunggu, lama menunggu, dan lama tiap koneksi dipegang.<sup class=\"fn\"><button type=\"button\" data-s=\"hikaricp-wiki-dropwizard-metrics\" aria-label=\"Sumber 9\">9</button></sup> Antrean tumbuh karena pool terlalu kecil untuk lajunya, atau karena server kewalahan sehingga koneksi lama kembali.<sup class=\"fn\"><button type=\"button\" data-s=\"pgbouncer-usage\" aria-label=\"Sumber 10\">10</button></sup></p><p>Lama pegang membedakan keduanya. Kalau koneksi dipegang jauh lebih lama dari biasanya, kemungkinan besar ada query lambat atau koneksi yang tidak dikembalikan. Menambah pool di situ tidak menyelesaikan penyebabnya dan bisa memperberat database. Kalau dipegang sebentar tetapi antrean tetap ada, pool memang kekecilan.</p><p>Harga pool kecil: request menunggu saat lonjakan. Itu disengaja. Untuk toko ini pool di dalam aplikasi sudah cukup, asal ukurannya diatur. Pooler terpisah seperti PgBouncer, yaitu program perantara antara aplikasi dan database, sering mulai dipertimbangkan saat total semua pool mendekati <code>max_connections</code>.<sup class=\"fn\"><button type=\"button\" data-s=\"brandur-postgres-connections-2018\" aria-label=\"Sumber 3\">3</button></sup><sup class=\"fn\"><button type=\"button\" data-s=\"heroku-concurrency-database-connections\" aria-label=\"Sumber 8\">8</button></sup></p>"
+            }
+          ]
+        },
+        {
+          "title": "Lebih dalam",
+          "blocks": [
+            {
+              "t": "html",
+              "html": "<p>Memori satu proses koneksi sekitar 5 MB pada angka 2018,<sup class=\"fn\"><button type=\"button\" data-s=\"brandur-postgres-connections-2018\" aria-label=\"Sumber 3\">3</button></sup> dan di bawah 2 MiB dengan huge pages pada pengukuran 2020.<sup class=\"fn\"><button type=\"button\" data-s=\"freund-connection-scalability-2020\" aria-label=\"Sumber 1\">1</button></sup> Anggap itu orde besaran. Koneksi menganggur pun memperlambat koneksi aktif di PostgreSQL 12 yang diuji.<sup class=\"fn\"><button type=\"button\" data-s=\"freund-connection-scalability-2020\" aria-label=\"Sumber 1\">1</button></sup> Sebagian tim sengaja membiarkan total pool melewati <code>max_connections</code> untuk menutup beban tak merata, tetapi proses tidak berkoordinasi, jadi klaster sibuk tetap bisa menabrak batas.<sup class=\"fn\"><button type=\"button\" data-s=\"brandur-postgres-connections-2018\" aria-label=\"Sumber 3\">3</button></sup></p><p>Rumus core dan disk menghitung koneksi yang aktif menjalankan query, bukan jumlah thread atau client. Disk dihitung 0 bila data aktif muat di cache, dan rumusnya belum dianalisis untuk SSD.<sup class=\"fn\"><button type=\"button\" data-s=\"pg-wiki-number-of-connections\" aria-label=\"Sumber 4\">4</button></sup> Sisakan <code>max_connections</code> sedikit di atas ukuran pool untuk koneksi pemeliharaan.<sup class=\"fn\"><button type=\"button\" data-s=\"pg-wiki-number-of-connections\" aria-label=\"Sumber 4\">4</button></sup> Pool yang terlalu besar bisa sendiri menjenuhkan database dan memperpanjang lama pegang, sehingga antrean makin parah.<sup class=\"fn\"><button type=\"button\" data-s=\"pg-wiki-number-of-connections\" aria-label=\"Sumber 4\">4</button></sup><sup class=\"fn\"><button type=\"button\" data-s=\"brooker-telling-stories-littles-law\" aria-label=\"Sumber 5\">5</button></sup> Batas <code>max_connections</code> yang sebenarnya bisa lebih rendah di paket database terkelola, misalnya 20 pada paket entry-level di Heroku.<sup class=\"fn\"><button type=\"button\" data-s=\"heroku-concurrency-database-connections\" aria-label=\"Sumber 8\">8</button></sup> Little's law memakai rata-rata, dan retry saat timeout menaikkan laju sehingga memperburuk antrean.<sup class=\"fn\"><button type=\"button\" data-s=\"brooker-telling-stories-littles-law\" aria-label=\"Sumber 5\">5</button></sup></p><p>Satu thread yang butuh beberapa koneksi sekaligus bisa mengunci pool. Batas minimum bebas deadlock adalah Tn × (Cm − 1) + 1, dengan Tn jumlah thread dan Cm koneksi maksimum per thread.<sup class=\"fn\"><button type=\"button\" data-s=\"hikaricp-about-pool-sizing\" aria-label=\"Sumber 6\">6</button></sup></p><p>Bawaan HikariCP: pool 10 koneksi dan batas tunggu 30 detik.<sup class=\"fn\"><button type=\"button\" data-s=\"hikaricp-readme\" aria-label=\"Sumber 11\">11</button></sup> Bawaan PgBouncer: pool 20 per pasangan user dan database, batas tunggu 120 detik.<sup class=\"fn\"><button type=\"button\" data-s=\"pgbouncer-config\" aria-label=\"Sumber 12\">12</button></sup> Mode transaction PgBouncer mematikan fitur sesi seperti <code>SET</code> dan <code>LISTEN</code>.<sup class=\"fn\"><button type=\"button\" data-s=\"pgbouncer-features\" aria-label=\"Sumber 13\">13</button></sup></p>"
+            }
+          ]
+        }
+      ],
+      "sources": [
+        {
+          "id": "freund-connection-scalability-2020",
+          "title": "Analyzing the Limits of Connection Scalability in Postgres",
+          "publisher": "Citus Data (Microsoft); originally Azure Database for PostgreSQL Blog",
+          "url": "https://www.citusdata.com/blog/2020/10/08/analyzing-connection-scalability/"
+        },
+        {
+          "id": "pg-docs-connect-estab",
+          "title": "PostgreSQL 18 Documentation: 51.2. How Connections Are Established",
+          "publisher": "PostgreSQL Global Development Group",
+          "url": "https://www.postgresql.org/docs/current/connect-estab.html"
+        },
+        {
+          "id": "brandur-postgres-connections-2018",
+          "title": "How to Manage Connections Efficiently in Postgres, or Any Database",
+          "publisher": "brandur.org",
+          "url": "https://brandur.org/postgres-connections"
+        },
+        {
+          "id": "pg-wiki-number-of-connections",
+          "title": "Number Of Database Connections",
+          "publisher": "PostgreSQL Wiki",
+          "url": "https://wiki.postgresql.org/wiki/Number_Of_Database_Connections"
+        },
+        {
+          "id": "brooker-telling-stories-littles-law",
+          "title": "Telling Stories About Little's Law",
+          "publisher": "Marc's Blog (brooker.co.za)",
+          "url": "https://brooker.co.za/blog/2018/06/20/littles-law.html"
+        },
+        {
+          "id": "hikaricp-about-pool-sizing",
+          "title": "About Pool Sizing (HikariCP wiki)",
+          "publisher": "HikariCP project (GitHub wiki)",
+          "url": "https://github.com/brettwooldridge/HikariCP/wiki/About-Pool-Sizing"
+        },
+        {
+          "id": "pg-docs-connections",
+          "title": "PostgreSQL 18 Documentation: 19.3. Connections and Authentication (max_connections)",
+          "publisher": "PostgreSQL Global Development Group",
+          "url": "https://www.postgresql.org/docs/current/runtime-config-connection.html"
+        },
+        {
+          "id": "heroku-concurrency-database-connections",
+          "title": "Concurrency and Database Connections in Ruby with ActiveRecord",
+          "publisher": "Heroku Dev Center (Salesforce)",
+          "url": "https://devcenter.heroku.com/articles/concurrency-and-database-connections"
+        },
+        {
+          "id": "hikaricp-wiki-dropwizard-metrics",
+          "title": "Dropwizard Metrics (HikariCP wiki)",
+          "publisher": "HikariCP project (GitHub wiki)",
+          "url": "https://github.com/brettwooldridge/HikariCP/wiki/Dropwizard-Metrics"
+        },
+        {
+          "id": "pgbouncer-usage",
+          "title": "PgBouncer command-line usage",
+          "publisher": "PgBouncer project",
+          "url": "https://www.pgbouncer.org/usage.html"
+        },
+        {
+          "id": "hikaricp-readme",
+          "title": "HikariCP README (configuration reference)",
+          "publisher": "HikariCP project (GitHub repository brettwooldridge/HikariCP)",
+          "url": "https://github.com/brettwooldridge/HikariCP"
+        },
+        {
+          "id": "pgbouncer-config",
+          "title": "PgBouncer config",
+          "publisher": "PgBouncer project",
+          "url": "https://www.pgbouncer.org/config.html"
+        },
+        {
+          "id": "pgbouncer-features",
+          "title": "PgBouncer features",
+          "publisher": "PgBouncer project",
+          "url": "https://www.pgbouncer.org/features.html"
+        }
+      ],
+      "attribution": "Sebagian materi diadaptasi dari 'Telling Stories About Little's Law' oleh Marc Brooker, CC BY 4.0, https://brooker.co.za/blog/2018/06/20/littles-law.html. Telah diubah.",
+      "questions": [
+        {
+          "id": "connection-pooling-q01",
+          "type": "mcq",
+          "difficulty": 1,
+          "prompt": "Sebuah aplikasi membuka koneksi baru ke PostgreSQL di awal setiap request dan menutupnya di akhir. Query-nya cepat, tetapi tiap request tetap terasa lambat saat trafik naik. Penjelasan mana yang paling tepat?",
+          "options": [
+            "Membuka koneksi hampir tanpa biaya, jadi lambatnya berasal dari query sesudah koneksi terbuka",
+            "Koneksi yang dibuka terlalu sering membuat database mengantre, jadi lambatnya datang dari antrean di database",
+            "Tiap koneksi baru membayar ulang TLS, latensi jaringan, dan proses server, jadi lambatnya datang dari biaya pembukaan",
+            "Server menolak koneksi baru karena melewati `max_connections`, jadi lambatnya datang dari penolakan itu"
+          ],
+          "answer": 2,
+          "explanation": "Biaya koneksi baru terdiri dari TLS, latensi jaringan, dan kerja PostgreSQL, dan biaya itu terulang di tiap request kalau koneksi tidak dipakai ulang. Anggapan bahwa membuka koneksi hampir gratis (pilihan pertama) keliru."
+        },
+        {
+          "id": "connection-pooling-q02",
+          "type": "multi",
+          "difficulty": 2,
+          "prompt": "Pilih dua hal yang dibayar setiap kali membuka koneksi baru ke PostgreSQL, tetapi tidak dibayar lagi saat meminjam koneksi yang sudah ada dari pool.",
+          "options": [
+            "Pembuatan satu proses khusus di sisi server untuk koneksi itu",
+            "Antrean menunggu giliran ketika semua koneksi sedang dipakai",
+            "Latensi jaringan untuk membuka koneksi, ditambah TLS bila dipakai",
+            "Eksekusi query SQL itu sendiri",
+            "Penulisan data hasil query ke disk di server"
+          ],
+          "answer": [0, 2],
+          "explanation": "Proses server, latensi jaringan, dan TLS adalah biaya pembukaan koneksi, dan pool menghindarinya dengan memakai ulang koneksi. Antrean (pilihan kedua) justru harga yang muncul dengan adanya pool, dan eksekusi query serta penulisan datanya tetap terjadi di kedua cara."
+        },
+        {
+          "id": "connection-pooling-q03",
+          "type": "estimate",
+          "difficulty": 2,
+          "prompt": "Sebuah API menerima puncak 120 RPS. Tiap request memegang satu koneksi database selama rata-rata 25 ms (angka contoh). Berapa rata-rata koneksi yang terpakai bersamaan saat puncak?",
+          "answer": {
+            "min": 2.9,
+            "max": 3.1
+          },
+          "unit": "koneksi",
+          "explanation": "Koneksi terpakai rata-rata = RPS dikali lama pegang dalam detik: 120 × 0,025 = 3. Kalau 25 ms tidak diubah ke detik, hasilnya 3.000, dan membagi 120 dengan 0,025 memberi 4.800."
+        },
+        {
+          "id": "connection-pooling-q04",
+          "type": "mcq",
+          "difficulty": 3,
+          "prompt": "Aplikasi berjalan sebagai 4 proses, dan tiap proses punya pool 20 koneksi. PostgreSQL memakai `max_connections` 100 dengan 3 slot cadangan superuser. Saat deploy bertahap, 4 proses baru menyala sebelum 4 proses lama berhenti (angka contoh). Mana penilaian yang paling tepat?",
+          "options": [
+            "Aman, karena 4 × 20 = 80 masih di bawah 97 slot yang tersedia untuk aplikasi",
+            "Berisiko, karena saat deploy 8 pool × 20 = 160 koneksi bisa melewati 97 slot",
+            "Aman, karena batas 97 slot dihitung per proses, jadi 20 koneksi tiap proses muat",
+            "Berisiko, karena pool aplikasi hanya boleh memakai separuh slot, jadi 80 pun sudah terlalu besar"
+          ],
+          "answer": 1,
+          "explanation": "Total koneksi adalah ukuran pool dikali jumlah proses yang hidup, dan saat deploy jumlah itu bisa berlipat. Menghitung 4 × 20 saja (pilihan pertama) melewatkan masa tumpang tindih itu, dan batas 97 slot berlaku untuk seluruh server, bukan per proses."
+        },
+        {
+          "id": "connection-pooling-q05",
+          "type": "mcq",
+          "difficulty": 2,
+          "prompt": "Rumus 2 × core + disk memberi angka 12 untuk pool sebuah toko (angka contoh). Apa langkah berikutnya yang paling tepat?",
+          "options": [
+            "Pasang 12 sebagai angka final, karena rumus itu dihitung langsung dari hardware database",
+            "Naikkan jadi 100 sebagai pengaman, karena pool besar tidak merugikan selama batas server cukup",
+            "Samakan dengan jumlah pengguna yang aktif bersamaan, karena tiap pengguna butuh satu koneksi",
+            "Coba beberapa ukuran di sekitar 12 dengan beban mirip produksi, karena angka itu masih perlu dibuktikan dengan pengukuran"
+          ],
+          "answer": 3,
+          "explanation": "Rumus itu hanya titik awal, jadi angkanya divalidasi dengan uji beban di sekitarnya. Menaikkan ke 100 (pilihan kedua) keliru karena throughput turun setelah database jenuh."
+        },
+        {
+          "id": "connection-pooling-q06",
+          "type": "mcq",
+          "difficulty": 1,
+          "prompt": "Saat promo, log aplikasi penuh pesan ini: `could not obtain a database connection within 5 seconds (the max pool size is currently 5)`. Apa arti pesan itu?",
+          "options": [
+            "Semua koneksi di pool sedang dipinjam, dan request menunggu sampai batas waktunya lewat",
+            "PostgreSQL menolak koneksi baru dari aplikasi karena `max_connections` server sudah penuh",
+            "Database sedang mati, sehingga tidak ada satu pun koneksi yang bisa dibuka dari aplikasi",
+            "Sebuah query berjalan lebih dari 5 detik, lalu dibatalkan sendiri oleh database"
+          ],
+          "answer": 0,
+          "explanation": "Pesan itu muncul ketika pool habis: request menunggu koneksi lalu error setelah batas waktu. Pilihan kedua keliru karena pesan itu menyebut ukuran pool aplikasi, bukan batas server."
+        },
+        {
+          "id": "connection-pooling-q07",
+          "type": "mcq",
+          "difficulty": 2,
+          "prompt": "Saat lonjakan, dasbor pool menunjukkan request yang menunggu terus bertambah, dan tiap koneksi dipegang rata-rata 3 detik padahal biasanya 50 ms (angka contoh). Apa langkah pertama yang paling masuk akal?",
+          "options": [
+            "Naikkan ukuran pool beberapa kali lipat, karena antrean menunjukkan koneksi yang tersedia kurang",
+            "Tambah proses aplikasi, karena tiap proses baru membawa pool sendiri yang ikut melayani antrean",
+            "Cari query lambat atau koneksi yang tidak dikembalikan, karena koneksi dipegang terlalu lama",
+            "Pasang pooler terpisah di depan database, karena pooler menahan antrean menggantikan pool aplikasi"
+          ],
+          "answer": 2,
+          "explanation": "Koneksi yang dipegang jauh lebih lama dari biasanya menunjuk ke query lambat atau koneksi yang tidak dikembalikan. Menambah pool (pilihan pertama) tidak menyelesaikan penyebabnya dan bisa memperberat database yang sudah lambat."
+        },
+        {
+          "id": "connection-pooling-q08",
+          "type": "match",
+          "difficulty": 2,
+          "prompt": "Cocokkan gejala pada pool dengan tafsirannya yang paling mungkin.",
+          "pairs": [
+            [
+              "Antrean terus tumbuh, padahal tiap koneksi dipegang sebentar",
+              "Pool terlalu kecil untuk laju request"
+            ],
+            [
+              "Antrean terus tumbuh, dan tiap koneksi dipegang jauh lebih lama dari biasanya",
+              "Ada query lambat atau koneksi yang tidak dikembalikan"
+            ],
+            [
+              "Sesekali ada request menunggu beberapa milidetik saat lonjakan, tanpa error",
+              "Perilaku wajar dari pool yang sengaja dibuat kecil"
+            ]
+          ],
+          "explanation": "Lama pegang membedakan pool yang kekecilan dari server yang lambat atau koneksi yang bocor. Menunggu sebentar tanpa error bukan gejala masalah, jadi pasangan terakhir tidak perlu tindakan, dan salah kaprah yang umum adalah langsung menaikkan pool."
+        },
+        {
+          "id": "connection-pooling-q09",
+          "type": "estimate",
+          "difficulty": 2,
+          "prompt": "Sebuah toko melayani sekitar 400 pengguna aktif bersamaan. Databasenya punya 12 core dan 6 disk, dan aplikasi berjalan sebagai 6 proses dengan ukuran pool yang sama. Jika total semua pool mengikuti titik awal 2 × core + disk, berapa koneksi per proses? (angka contoh)",
+          "answer": {
+            "min": 4.9,
+            "max": 5.1
+          },
+          "unit": "koneksi per proses",
+          "explanation": "Total titik awal 2 × 12 + 6 = 30, dibagi 6 proses menjadi 5 per proses. Jumlah pengguna tidak ikut dihitung. Kesalahan umum: tidak membagi (30), menjumlahkan core dan disk saja (18 total, 3 per proses), atau mengalikan dua pada core dan disk (36 total, 6 per proses)."
+        }
+      ],
+      "lab": {
+        "id": "connection-pooling-lab",
+        "title": "Koneksi database untuk toko saat jam ramai",
+        "goal": "Saat jam ramai, latency p99 halaman toko melonjak dan sebagian permintaan gagal karena timeout, sementara utilisasi database rendah. Turunkan latency p99 ke bawah 250 ms dan jaga error di bawah 1% tanpa menambah instance aplikasi.\n",
+        "mode": "tune",
+        "difficulty": 2,
+        "duration_min": 15,
+        "illustrative": true,
+        "illustrative_note": "Katalog simulator belum mendefinisikan pool koneksi dan jumlah core database. Lab ini mengasumsikan parameter pool adalah total koneksi ke database dari seluruh 3 instance aplikasi, bukan per instance, dan latency naik lagi bila koneksi aktif jauh melebihi jumlah core. Lab hanya memodelkan core, tanpa parameter disk. Angka dan bentuk kurvanya ilustrasi, bukan ukuran database nyata.",
+        "topology": {
+          "nodes": [
+            {
+              "id": "users",
+              "type": "client",
+              "params": {
+                "timeout_ms": 2000,
+                "retries": 0
+              }
+            },
+            {
+              "id": "app",
+              "type": "api-server",
+              "params": {
+                "instances": 3,
+                "threads": 16,
+                "service_ms": 5
+              }
+            },
+            {
+              "id": "db",
+              "type": "db",
+              "params": {
+                "pool": 2,
+                "read_ms": 40,
+                "write_ms": 60,
+                "cores": 4
+              }
+            }
+          ],
+          "edges": [
+            ["users", "app"],
+            ["app", "db"]
+          ]
+        },
+        "traffic": {
+          "read_share": 0.8,
+          "schedule": [
+            {
+              "at_s": 0,
+              "rate": 40
+            },
+            {
+              "at_s": 120,
+              "rate": 100
+            }
+          ]
+        },
+        "allowed_edits": [
+          {
+            "node": "db",
+            "param": "pool",
+            "min": 1,
+            "max": 100
+          }
+        ],
+        "targets": [
+          {
+            "id": "latency-p99-toko",
+            "metric": "latency_ms",
+            "window": {
+              "from_s": 180,
+              "to_s": 600
+            },
+            "aggregate": "p99",
+            "op": "<=",
+            "value": 250,
+            "feedback_fail": "Latency p99 masih di atas 250 ms: permintaan masih menghabiskan waktu menunggu atau berebut.",
+            "feedback_pass": "Latency p99 sudah di bawah 250 ms."
+          },
+          {
+            "id": "tetap-sukses",
+            "metric": "error_rate",
+            "window": {
+              "from_s": 180,
+              "to_s": 600
+            },
+            "aggregate": "mean",
+            "op": "<=",
+            "value": 0.01,
+            "feedback_fail": "Masih ada permintaan yang gagal lebih dari 1%.",
+            "feedback_pass": "Hampir semua permintaan berhasil."
+          }
+        ],
+        "structural_rules": [
+          {
+            "id": "instances-tetap",
+            "predicate": "param-unchanged",
+            "args": {
+              "node": "app",
+              "param": "instances"
+            },
+            "feedback_fail": "Jumlah instance aplikasi tidak boleh diubah; cari cara lain.",
+            "feedback_pass": "Jumlah instance aplikasi tidak diubah."
+          }
+        ],
+        "hints": [
+          {
+            "tier": 1,
+            "text": "Bandingkan grafik latency dengan utilisasi database: permintaan lambat dan gagal padahal database sendiri belum sibuk."
+          },
+          {
+            "tier": 2,
+            "text": "Perhatikan berapa permintaan yang bisa dikerjakan database pada saat yang sama, dan di mana permintaan lain menunggu."
+          },
+          {
+            "tier": 3,
+            "text": "Setiap permintaan butuh satu koneksi selama dikerjakan, jadi hitung berapa koneksi terpakai bersamaan dari laju dan lama query. Ingat juga bahwa database hanya punya sedikit core, jadi koneksi aktif yang sehat ada batasnya."
+          }
+        ],
+        "reference_solution": [
+          {
+            "node": "db",
+            "param": "pool",
+            "value": 8
+          }
+        ],
+        "wrong_answers": [
+          {
+            "edits": [
+              {
+                "node": "db",
+                "param": "pool",
+                "value": 2
+              }
+            ],
+            "reason": "Dua koneksi hanya melayani sebagian kecil laju puncak, jadi antrean tumbuh, latency naik, dan permintaan habis waktu."
+          },
+          {
+            "edits": [
+              {
+                "node": "db",
+                "param": "pool",
+                "value": 4
+              }
+            ],
+            "reason": "Empat koneksi masih sedikit di bawah kebutuhan rata-rata saat puncak (sekitar 4,4), jadi antrean tetap tumbuh dan latency p99 masih tinggi."
+          },
+          {
+            "edits": [
+              {
+                "node": "db",
+                "param": "pool",
+                "value": 100
+              }
+            ],
+            "brute_force": true,
+            "reason": "Seratus koneksi jauh melewati jumlah core, sehingga banyak query berjalan bersamaan dan berebut CPU, dan latency naik lagi."
+          }
+        ],
+        "debrief": "Pool yang terlalu kecil membuat permintaan antre di aplikasi, jadi latency dan error naik padahal database sendiri belum sibuk. Ukuran awalnya datang dari dua hitungan: kebutuhan (laju dikali lama koneksi dipegang) dan batas sehat database (sekitar dua kali jumlah core). Saat puncak 100 RPS, lama pegang rata-rata 0,8 × 40 + 0,2 × 60 = 44 ms, jadi kebutuhannya sekitar 4,4 koneksi, sedikit di atas 4. Karena itu pool 4 gagal, dan pool di antara kebutuhan dan batas sehat cukup untuk beban, sementara kelebihan permintaan antre dengan sehat. Lab ini hanya memodelkan core (tanpa parameter disk), jadi acuannya 2 × 4 core = 8, bukan 2 × core + disk seperti di lesson. Pool yang jauh lebih besar tidak membantu, malah membuat query berebut core yang sama. Di sistem nyata, angka itu titik awal: ukur dengan uji beban, dan pastikan jumlah semua pool dari semua proses tetap di bawah batas koneksi server.\n"
+      }
+    },
+    {
+      "id": "backup-recovery",
+      "title": "Backup dan recovery dasar",
+      "prerequisites": ["app-plus-database"],
+      "objectives": [
+        "Bisa membedakan backup (salinan terpisah berkala) dari replica/mirror (dibahas di Unit 3), dari sisi jenis kerusakan yang masing-masing lindungi",
+        "Bisa menentukan frekuensi backup dari batas kehilangan data (RPO) dan waktu pemulihan (RTO) yang diterima",
+        "Bisa menjelaskan mengapa backup yang belum pernah di-restore belum bisa dianggap aman"
+      ],
+      "sections": [
+        {
+          "title": "Pengantar",
+          "blocks": [
+            {
+              "t": "html",
+              "html": "<p><em>Backup</em> adalah salinan data yang disimpan terpisah dan tidak ikut berubah, sehingga bisa mengembalikan keadaan sebelum kerusakan. Untuk toko satu mesin, backup terjadwal ke tempat lain ditambah latihan pemulihan berkala sudah cukup.</p><p>Lanjutkan toko online dari lesson sebelumnya: satu aplikasi dan satu database di satu mesin. Misalkan suatu sore skrip perawatan menjalankan <code>DELETE FROM orders</code> tanpa <code>WHERE</code>. Semua pesanan lenyap.</p>"
+            }
+          ]
+        },
+        {
+          "title": "Tahap 1: salinan mana yang menolong?",
+          "blocks": [
+            {
+              "t": "html",
+              "html": "<p><em>Replica</em> adalah mesin kedua yang menyalin setiap perubahan dari mesin utama secara otomatis. Kalau disk mesin utama mati, replica masih punya datanya. Tetapi DELETE tadi ikut tersalin dalam hitungan detik, sebelum ada yang sempat menghentikannya, jadi replica juga kosong. Baris yang rusak menyebar dengan cara yang sama.<sup class=\"fn\"><button type=\"button\" data-s=\"google-sre-book-data-integrity-ch26\" aria-label=\"Sumber 1\">1</button></sup></p><p>Backup diambil pada satu saat dan disimpan terpisah, jadi pesanan kemarin masih utuh di sana. Maka replica melindungi dari matinya satu mesin, sedangkan backup melindungi dari data yang salah.<sup class=\"fn\"><button type=\"button\" data-s=\"atlassian-pir-april-2022\" aria-label=\"Sumber 2\">2</button></sup> Cara kerja replica dibahas di Unit 3.</p><p>Backup di disk yang sama ikut hilang saat disk itu rusak, jadi simpan di mesin atau lokasi lain.<sup class=\"fn\"><button type=\"button\" data-s=\"google-sre-book-data-integrity-ch26\" aria-label=\"Sumber 1\">1</button></sup></p>"
+            }
+          ]
+        },
+        {
+          "title": "Tahap 2: seberapa sering?",
+          "blocks": [
+            {
+              "t": "html",
+              "html": "<p><em>RPO</em> adalah batas data terbaru yang boleh hilang, dihitung dalam waktu. <em>RTO</em> adalah batas waktu sampai data kembali dan bisa dipakai pelanggan.<sup class=\"fn\"><button type=\"button\" data-s=\"atlassian-pir-april-2022\" aria-label=\"Sumber 2\">2</button></sup> Misalkan pemilik toko menerima kehilangan paling banyak satu jam pesanan, dan toko boleh mati paling lama dua jam (angka contoh).</p><p>Data terbaru berisiko sampai sempat disalin.<sup class=\"fn\"><button type=\"button\" data-s=\"google-sre-book-data-integrity-ch26\" aria-label=\"Sumber 1\">1</button></sup> Kalau backup hanya sekali sehari pukul 02.00 dan DELETE terjadi pukul 17.00, pesanan 15 jam hilang. Itu melampaui RPO satu jam. Jadi jarak antar backup tidak boleh lebih panjang dari RPO.</p><p>Backup penuh menyalin seluruh data, dan database harus tetap melayani pengguna selama itu.<sup class=\"fn\"><button type=\"button\" data-s=\"google-sre-book-data-integrity-ch26\" aria-label=\"Sumber 1\">1</button></sup> Maka toko membuat satu backup penuh di jam sepi. Sesudahnya tiap jam toko menyalin <em>incremental</em>, yaitu perubahan sejak backup sebelumnya.<sup class=\"fn\"><button type=\"button\" data-s=\"google-sre-book-data-integrity-ch26\" aria-label=\"Sumber 1\">1</button></sup> Database mencatat perubahan itu di sebuah <em>log</em>, dan log itu dipakai untuk incremental.<sup class=\"fn\"><button type=\"button\" data-s=\"mysql-84-backup-recovery\" aria-label=\"Sumber 3\">3</button></sup> Saat memulihkan, muat backup penuh dulu, lalu terapkan log sampai saat yang dipilih.<sup class=\"fn\"><button type=\"button\" data-s=\"mysql-84-backup-recovery\" aria-label=\"Sumber 3\">3</button></sup></p><p>RTO punya hitungan lain: berapa lama data dimuat kembali. Lama itu kira-kira sama dengan lama membuat backup yang sama.<sup class=\"fn\"><button type=\"button\" data-s=\"google-sre-book-data-integrity-ch26\" aria-label=\"Sumber 1\">1</button></sup> Misalkan memuat backup penuh toko ke mesin baru butuh tiga jam. Maka RTO dua jam terlewati, dan backup yang lebih sering tidak mempercepatnya. Kamu perlu metode yang lebih cepat atau salinan yang disimpan lebih dekat ke database, di penyimpanan lokal.<sup class=\"fn\"><button type=\"button\" data-s=\"google-sre-book-data-integrity-ch26\" aria-label=\"Sumber 1\">1</button></sup></p><p>Harganya: jadwal rapat memakai lebih banyak ruang dan beban.<sup class=\"fn\"><button type=\"button\" data-s=\"google-sre-book-data-integrity-ch26\" aria-label=\"Sumber 1\">1</button></sup><sup class=\"fn\"><button type=\"button\" data-s=\"mysql-84-backup-recovery\" aria-label=\"Sumber 3\">3</button></sup> Makin banyak incremental, makin lama memulihkan, sebab semuanya diterapkan satu per satu.<sup class=\"fn\"><button type=\"button\" data-s=\"mysql-84-backup-recovery\" aria-label=\"Sumber 3\">3</button></sup> Kalau toko menerima kehilangan sehari pesanan, satu backup penuh harian sudah cukup.</p>"
+            }
+          ]
+        },
+        {
+          "title": "Tahap 3: sudah pernah dicoba?",
+          "blocks": [
+            {
+              "t": "html",
+              "html": "<p>Skrip backup yang tiap malam selesai tanpa error belum membuktikan apa-apa. Jalur pemulihan bisa rusak tanpa tanda, dan kamu baru tahu saat membutuhkannya. Yang bisa salah: file kosong, data kurang, atau pemuatan yang memakan waktu terlalu lama.<sup class=\"fn\"><button type=\"button\" data-s=\"google-sre-book-data-integrity-ch26\" aria-label=\"Sumber 1\">1</button></sup> Pemulihan baru terbukti kalau kamu benar-benar menjalankannya.<sup class=\"fn\"><button type=\"button\" data-s=\"google-sre-book-data-integrity-ch26\" aria-label=\"Sumber 1\">1</button></sup></p><p>Karena itu latih pemulihan. Pulihkan backup terbaru ke mesin terpisah, periksa datanya, misalnya jumlah baris <code>orders</code>, lalu catat lamanya dan bandingkan dengan RTO. Mulai dengan latihan manual. Otomatiskan setelah itu, karena tes manual jarang dijalankan cukup sering.<sup class=\"fn\"><button type=\"button\" data-s=\"google-sre-book-data-integrity-ch26\" aria-label=\"Sumber 1\">1</button></sup></p><p>Latih juga dengan ukuran sebenarnya. Atlassian bisa memulihkan satu situs, tetapi belum pernah memulihkan ratusan sekaligus. Ketika skrip keliru menghapus 883 situs pada April 2022, sebagian pelanggan menunggu sampai 14 hari.<sup class=\"fn\"><button type=\"button\" data-s=\"atlassian-pir-april-2022\" aria-label=\"Sumber 2\">2</button></sup> Harga latihan adalah mesin cadangan dan waktu, tetapi kegagalan yang ketahuan saat latihan masih bisa diperbaiki.<sup class=\"fn\"><button type=\"button\" data-s=\"google-sre-book-data-integrity-ch26\" aria-label=\"Sumber 1\">1</button></sup></p>"
+            }
+          ]
+        },
+        {
+          "title": "Lebih dalam",
+          "blocks": [
+            {
+              "t": "html",
+              "html": "<p>Backup yang lama dibuat memperlebar jendela kehilangan, karena data baru berisiko sampai salinannya selesai.<sup class=\"fn\"><button type=\"button\" data-s=\"google-sre-book-data-integrity-ch26\" aria-label=\"Sumber 1\">1</button></sup> Karena itu beri jarak yang lebih rapat dari RPO. Rantai incremental yang panjang juga menambah risiko gagal, sebab tiap mata rantai harus utuh.<sup class=\"fn\"><button type=\"button\" data-s=\"google-sre-book-data-integrity-ch26\" aria-label=\"Sumber 1\">1</button></sup></p><p>PostgreSQL punya tiga pendekatan: dump logis, salinan berkas data, dan arsip WAL, yaitu log perubahan yang diarsipkan.<sup class=\"fn\"><button type=\"button\" data-s=\"pg-docs-backup-restore\" aria-label=\"Sumber 4\">4</button></sup> Dump logis adalah skrip SQL yang membangun ulang database. Ia bisa dimuat ke versi lain, tetapi tidak bisa jadi dasar penerapan WAL.<sup class=\"fn\"><button type=\"button\" data-s=\"pg-docs-backup-restore\" aria-label=\"Sumber 4\">4</button></sup> Pemulihan sampai titik waktu memakai salinan dasar berkas data plus arsip WAL, dan perintah arsip harus berhasil hanya jika berkas benar-benar tersimpan.<sup class=\"fn\"><button type=\"button\" data-s=\"pg-docs-backup-restore\" aria-label=\"Sumber 4\">4</button></sup> Incremental base backup (PostgreSQL 17 ke atas) juga perlu seluruh rantai salinan saat dipulihkan.<sup class=\"fn\"><button type=\"button\" data-s=\"pg-docs-backup-restore\" aria-label=\"Sumber 4\">4</button></sup> Pemuatan dump biasa jalan terus setelah error kecuali diminta berhenti, jadi pemulihan yang sebagian bisa tak terlihat.<sup class=\"fn\"><button type=\"button\" data-s=\"pg-docs-backup-restore\" aria-label=\"Sumber 4\">4</button></sup></p><p>MySQL 8.4 mengaktifkan binary log, log yang dipakai untuk incremental, secara bawaan. Kalau log itu satu perangkat dengan data, perubahan sejak salinan log terakhir ikut hilang bersama disk.<sup class=\"fn\"><button type=\"button\" data-s=\"mysql-84-backup-recovery\" aria-label=\"Sumber 3\">3</button></sup> Crash recovery InnoDB hanya menangani OS crash dan listrik padam, bukan disk rusak atau kesalahan pengguna.<sup class=\"fn\"><button type=\"button\" data-s=\"mysql-84-backup-recovery\" aria-label=\"Sumber 3\">3</button></sup> MySQL sendiri tidak menjadwalkan backup, jadi jadwalnya memakai alat luar.<sup class=\"fn\"><button type=\"button\" data-s=\"mysql-84-backup-recovery\" aria-label=\"Sumber 3\">3</button></sup></p><p>Atlassian menyatakan RPO satu jam terpenuhi, dengan kehilangan data paling banyak 5 menit sebelum penghapusan. Angka RTO-nya tidak disebut di laporan itu. Pada 57 pelanggan yang dipulihkan awal, sebagian database kembali ke titik yang lebih awal dari target lima menit itu.<sup class=\"fn\"><button type=\"button\" data-s=\"atlassian-pir-april-2022\" aria-label=\"Sumber 2\">2</button></sup></p><p>Bug yang merusak data pelan-pelan kadang baru ketahuan berbulan-bulan kemudian, dan Google memilih 30 sampai 90 hari untuk banyak layanan.<sup class=\"fn\"><button type=\"button\" data-s=\"google-sre-book-data-integrity-ch26\" aria-label=\"Sumber 1\">1</button></sup></p>"
+            }
+          ]
+        }
+      ],
+      "sources": [
+        {
+          "id": "google-sre-book-data-integrity-ch26",
+          "title": "Site Reliability Engineering, Chapter 26: Data Integrity: What You Read Is What You Wrote",
+          "publisher": "Google / O'Reilly Media",
+          "url": "https://sre.google/sre-book/data-integrity/"
+        },
+        {
+          "id": "atlassian-pir-april-2022",
+          "title": "Post-Incident Review on the Atlassian April 2022 outage",
+          "publisher": "Atlassian",
+          "url": "https://www.atlassian.com/blog/atlassian-engineering/post-incident-review-april-2022-outage"
+        },
+        {
+          "id": "mysql-84-backup-recovery",
+          "title": "MySQL 8.4 Reference Manual: Chapter 9 Backup and Recovery",
+          "publisher": "Oracle (MySQL)",
+          "url": "https://dev.mysql.com/doc/refman/8.4/en/backup-and-recovery.html"
+        },
+        {
+          "id": "pg-docs-backup-restore",
+          "title": "PostgreSQL 18 Documentation: Chapter 25. Backup and Restore",
+          "publisher": "PostgreSQL Global Development Group",
+          "url": "https://www.postgresql.org/docs/current/backup.html"
+        }
+      ],
+      "attribution": null,
+      "questions": [
+        {
+          "id": "backup-recovery-q01",
+          "type": "mcq",
+          "difficulty": 1,
+          "prompt": "Sebuah toko punya replica yang menyalin mesin utama secara otomatis, ditambah backup harian di mesin lain. Skrip perawatan menjalankan `DELETE FROM orders` tanpa `WHERE` di mesin utama. Cara mana yang bisa mengembalikan pesanan kemarin?",
+          "options": [
+            "Beralih ke replica, karena replica menyimpan salinan penuh dari mesin utama",
+            "Memulihkan dari backup harian, karena backup itu dibuat sebelum skrip berjalan",
+            "Menyalin ulang dari replica ke mesin utama, karena replica menyimpan versi data yang benar",
+            "Menjalankan backup baru sekarang, karena backup baru akan menangkap pesanan kemarin"
+          ],
+          "answer": 1,
+          "explanation": "Delete tadi ikut tersalin ke replica, jadi replica sudah kosong. Backup baru yang dibuat sekarang juga hanya menyalin tabel yang sudah kosong, sedangkan backup harian menyimpan keadaan sebelum skrip berjalan."
+        },
+        {
+          "id": "backup-recovery-q02",
+          "type": "multi",
+          "difficulty": 2,
+          "prompt": "Pilih dua kerusakan yang ikut tersalin ke replica, sehingga hanya backup yang bisa mengembalikan datanya.",
+          "options": [
+            "Skrip perawatan menghapus semua baris tabel `orders`",
+            "Disk mesin utama rusak total sehingga datanya tidak bisa dibaca",
+            "Bug aplikasi menulis total harga salah ke banyak pesanan",
+            "Mesin utama mati karena listrik padam dan tidak menyala lagi"
+          ],
+          "answer": [0, 2],
+          "explanation": "Delete yang keliru dan data yang salah ditulis ke mesin utama, lalu disalin otomatis ke replica. Disk rusak dan listrik padam menimpa satu mesin, jadi replica masih punya datanya."
+        },
+        {
+          "id": "backup-recovery-q03",
+          "type": "mcq",
+          "difficulty": 2,
+          "prompt": "Sebuah toko menyimpan backup harian di folder `/backup` pada disk yang sama dengan database mesin utama. Kerusakan mana yang membuat backup itu ikut tidak berguna?",
+          "options": [
+            "Disk mesin utama rusak dan isinya tidak bisa dibaca",
+            "Skrip perawatan menghapus tabel `orders` tanpa sengaja",
+            "Listrik padam sejam lalu mesin menyala kembali normal",
+            "Disk mesin replica rusak sementara mesin utama sehat"
+          ],
+          "answer": 0,
+          "explanation": "Backup di disk yang sama dengan data ikut hilang saat disk itu rusak. Skrip dan listrik padam tidak menyentuh folder backup, dan disk replica tidak menyimpan backup itu sama sekali."
+        },
+        {
+          "id": "backup-recovery-q04",
+          "type": "estimate",
+          "difficulty": 2,
+          "prompt": "Sebuah toko membuat backup penuh tiap hari pukul 03.00, lalu backup incremental pukul 07.00, 11.00, 15.00, dan 19.00. Tiap incremental mencakup perubahan sampai jamnya. Pukul 18.20 data rusak dan kamu memulihkan semua backup sampai yang terakhir (angka contoh). Berapa menit pesanan terbaru yang hilang?",
+          "answer": {
+            "min": 195,
+            "max": 205
+          },
+          "unit": "menit",
+          "explanation": "Backup terakhir sebelum kerusakan adalah pukul 15.00, jadi yang hilang adalah 15.00 sampai 18.20, yaitu 200 menit. Kesalahan umum: menghitung dari backup penuh pukul 03.00 (920 menit), memakai jarak antar backup (240 menit), atau mengabaikan 20 menit sisanya (180 menit)."
+        },
+        {
+          "id": "backup-recovery-q05",
+          "type": "mcq",
+          "difficulty": 3,
+          "prompt": "Sebuah toko menetapkan RPO satu jam dan RTO dua jam (angka contoh). Backup penuh dibuat tiap malam dan disimpan di mesin lain, dan tiap 30 menit log perubahan disalin ke mesin lain dalam beberapa menit. Memuat satu backup penuh ke mesin baru memakan tiga jam. Mesin utama hilang total. Persyaratan mana yang tidak terpenuhi?",
+          "options": [
+            "Hanya RPO yang terlewati, karena perubahan di antara dua salinan log bisa hilang",
+            "Hanya RTO yang terlewati, karena memuat backup penuh saja melebihi dua jam",
+            "Keduanya terpenuhi, karena salinan log tiap 30 menit lebih rapat dari RPO",
+            "Keduanya terlewati, karena backup penuh baru ada tiap malam sehingga data seharian hilang"
+          ],
+          "answer": 1,
+          "explanation": "Salinan log tiap 30 menit lebih rapat dari RPO satu jam, jadi RPO terpenuhi. Memuat backup penuh saja sudah tiga jam, melewati RTO dua jam, dan menerapkan log sesudahnya menambah waktu. Jadi pilihan yang menganggap data seharian hilang keliru: log menutup selisihnya."
+        },
+        {
+          "id": "backup-recovery-q06",
+          "type": "mcq",
+          "difficulty": 2,
+          "prompt": "Sebuah toko kecil menerima kehilangan paling banyak sehari pesanan dan waktu mati beberapa jam (angka contoh). Databasenya sibuk di siang hari. Rencana mana yang memenuhi kebutuhan itu dengan beban paling kecil pada database?",
+          "options": [
+            "Backup penuh sekali seminggu saat sepi, karena itu memberi beban paling kecil pada database",
+            "Backup penuh tiap lima menit sepanjang hari, supaya tidak ada pesanan yang hilang",
+            "Backup penuh sekali sehari saat sepi, karena jarak sehari sama dengan kehilangan yang diterima",
+            "Satu replica di mesin lain, karena semua perubahan langsung tersalin ke sana"
+          ],
+          "answer": 2,
+          "explanation": "Jarak sehari pas dengan kehilangan yang diterima, dan satu backup di saat sepi paling ringan bagi pengguna. Backup mingguan bisa menghilangkan seminggu pesanan, backup tiap lima menit membebani database tanpa kebutuhan, dan replica tidak mengembalikan data yang terhapus."
+        },
+        {
+          "id": "backup-recovery-q07",
+          "type": "mcq",
+          "difficulty": 1,
+          "prompt": "Skrip backup malam sebuah toko selesai tanpa error selama berbulan-bulan. Tindakan mana yang benar-benar membuktikan backup itu bisa dipakai?",
+          "options": [
+            "Membaca log skrip backup tiap pagi lalu memastikan tidak ada error",
+            "Memeriksa ukuran file backup tiap hari lalu memastikan terus bertambah",
+            "Menyalin file backup ke lokasi kedua lalu memastikan ukurannya sama",
+            "Memulihkan backup ke mesin lain lalu memeriksa jumlah baris tabel"
+          ],
+          "answer": 3,
+          "explanation": "Backup baru terbukti bisa dipulihkan setelah benar-benar dipulihkan dan datanya diperiksa. Log yang bersih hanya menunjukkan skrip berjalan, padahal backup bisa kosong atau tidak lengkap."
+        },
+        {
+          "id": "backup-recovery-q08",
+          "type": "mcq",
+          "difficulty": 3,
+          "prompt": "Tim sebuah toko pernah memulihkan satu tabel kecil dari backup dan berhasil. Setelah skrip menghapus seluruh database, memuat backup penuh memakan sembilan jam, padahal RTO dua jam (angka contoh). Pelajaran mana yang paling tepat?",
+          "options": [
+            "Tambah replica kedua di mesin lain, karena replica mempercepat pemulihan data yang terhapus",
+            "Buat backup penuh lebih sering, karena jarak antar backup menentukan lama pemulihan",
+            "Latih pemulihan penuh, karena pemulihan satu tabel tidak mewakili seluruh database",
+            "Anggap backup sudah aman, karena pemulihan tabel kecil tadi berhasil tanpa error"
+          ],
+          "answer": 2,
+          "explanation": "Latihan baru berguna bila ukurannya mirip bencana yang mungkin terjadi, sehingga lama pemulihan sebenarnya ketahuan sebelum darurat. Pemulihan satu tabel yang berhasil tidak membuktikan seluruh database bisa pulih dalam RTO."
+        },
+        {
+          "id": "backup-recovery-q09",
+          "type": "match",
+          "difficulty": 2,
+          "prompt": "Cocokkan kejadian pada toko dengan hasilnya.",
+          "pairs": [
+            [
+              "Disk mesin utama mati, dan toko punya replica",
+              "Toko bisa lanjut memakai data dari replica, paling banyak kehilangan perubahan beberapa detik terakhir"
+            ],
+            [
+              "Skrip menghapus semua pesanan, dan toko hanya punya replica",
+              "Semua salinan ikut kosong dan tidak ada jalan kembali"
+            ],
+            [
+              "Skrip menghapus semua pesanan, dan toko punya backup di mesin lain",
+              "Pesanan kembali, kecuali yang masuk setelah salinan terakhir"
+            ],
+            [
+              "Disk mesin utama mati, dan satu-satunya backup ada di disk itu",
+              "Salinan ikut rusak dan datanya hilang permanen"
+            ]
+          ],
+          "explanation": "Replica melindungi dari matinya satu mesin, sedangkan backup melindungi dari data yang salah. Pasangan kedua adalah kekeliruan umum: replica dianggap sama dengan backup, padahal delete ikut tersalin. Pasangan keempat menunjukkan backup yang ikut hilang karena satu disk dengan datanya."
+        },
+        {
+          "id": "backup-recovery-q10",
+          "type": "multi",
+          "difficulty": 1,
+          "prompt": "Pilih dua hal yang harus diperiksa dalam latihan pemulihan sebuah toko.",
+          "options": [
+            "Skrip backup berakhir dengan status sukses tiap malam",
+            "Jumlah baris `orders` hasil pemulihan sesuai harapan",
+            "Jumlah baris `orders` di replica sama dengan mesin utama",
+            "Lama pemulihan yang tercatat masih di bawah batas RTO"
+          ],
+          "answer": [1, 3],
+          "explanation": "Latihan memeriksa bahwa data hasil pemulihan benar dan bahwa lamanya masuk RTO. Status sukses skrip tidak membuktikan backup bisa dipulihkan, dan isi replica tidak mengatakan apa pun tentang backup."
+        }
+      ],
+      "lab": null
+    },
+    {
+      "id": "simple-deploys",
+      "title": "Deploy sederhana di satu server",
+      "prerequisites": ["app-plus-database"],
+      "objectives": [
+        "Bisa menyusun langkah deploy satu versi baru, termasuk migrasi database dan rollback",
+        "Bisa menjelaskan mengapa deploy langsung ke satu server menyebabkan downtime singkat dan bagaimana menguranginya",
+        "Bisa memisahkan konfigurasi dari kode sesuai prinsip twelve-factor"
+      ],
+      "sections": [
+        {
+          "title": "Pengantar",
+          "blocks": [
+            {
+              "t": "html",
+              "html": "<p>Deploy di satu server aman kalau versi baru disiapkan di samping versi lama, dipindah dalam satu langkah, dan nilai konfigurasinya tidak tertanam di kode. Toko online dari lesson sebelumnya: satu aplikasi dan satu database di satu mesin. Cara tercepat adalah menimpa file aplikasi lalu me-restart prosesnya. Tetapi kalau versi baru rusak, versi lama sudah tidak ada.</p>"
+            }
+          ]
+        },
+        {
+          "title": "Tahap 1: urutan deploy dan jalan mundur",
+          "blocks": [
+            {
+              "t": "html",
+              "html": "<p>Simpan tiap versi di folder <em>release</em> sendiri.<sup class=\"fn\"><button type=\"button\" data-s=\"capistrano-docs-rollbacks\" aria-label=\"Sumber 1\">1</button></sup> Satu penunjuk bernama <code>current</code> mengarah ke release yang aktif. Penunjuk itu baru dipindah setelah deploy berhasil, jadi deploy yang gagal sebelum pemindahan meninggalkan versi lama tetap jalan.<sup class=\"fn\"><button type=\"button\" data-s=\"capistrano-docs-rollbacks\" aria-label=\"Sumber 1\">1</button></sup></p><p>Urutan deploy toko:</p><ol><li>Taruh kode baru di folder release baru. Nilai konfigurasi seperti password database tidak tertanam di kode; proses membacanya dari luar (Tahap 3).<sup class=\"fn\"><button type=\"button\" data-s=\"twelve-factor-app\" aria-label=\"Sumber 2\">2</button></sup></li><li>Jalankan <em>migration</em>, yaitu skrip yang mengubah struktur tabel, dari release baru.<sup class=\"fn\"><button type=\"button\" data-s=\"twelve-factor-app\" aria-label=\"Sumber 2\">2</button></sup> Migration ini hanya menambah, karena kode lama masih jalan sampai langkah 3 dan tidak boleh kehilangan struktur yang dibacanya.</li><li>Pindahkan <code>current</code> ke release baru, lalu restart proses.</li><li>Buka beberapa halaman toko dan periksa log.</li><li>Kalau ada yang salah, arahkan <code>current</code> kembali ke release sebelumnya.<sup class=\"fn\"><button type=\"button\" data-s=\"capistrano-docs-rollbacks\" aria-label=\"Sumber 1\">1</button></sup> Lalu restart.</li></ol><p>Langkah 5 hanya mengembalikan kode. <em>Rollback</em> kode tidak membalik migration.<sup class=\"fn\"><button type=\"button\" data-s=\"capistrano-docs-rollbacks\" aria-label=\"Sumber 1\">1</button></sup> Misalkan migration mengganti nama kolom <code>phone</code> menjadi <code>mobile</code>, padahal kode lama masih membaca <code>phone</code>. Kembali ke kode lama langsung error.</p><p>Maka migration yang menghapus tidak boleh ikut deploy yang sama. Aturannya: tambah dulu, deploy kode baru, hapus yang lama setelah versi baru stabil.<sup class=\"fn\"><button type=\"button\" data-s=\"fowler-bluegreen-deployment\" aria-label=\"Sumber 3\">3</button></sup> Mengganti nama kolom berarti menambah kolom baru lalu menghapus yang lama. Jadi: tambah <code>mobile</code> dan salin isi <code>phone</code> ke sana, deploy kode yang membaca <code>mobile</code> dengan lima langkah di atas, lalu di deploy terpisah hapus <code>phone</code>.</p>"
+            }
+          ]
+        },
+        {
+          "title": "Tahap 2: kenapa toko mati sebentar?",
+          "blocks": [
+            {
+              "t": "html",
+              "html": "<p>Aplikasi toko dijalankan systemd, pengelola proses di Linux. Restart lewat systemd berjalan sebagai stop lalu start.<sup class=\"fn\"><button type=\"button\" data-s=\"systemd-service-man\" aria-label=\"Sumber 4\">4</button></sup> Di antara keduanya tidak ada proses yang menerima request, jadi request yang datang gagal. Misalkan restart makan beberapa detik pukul 23.00, saat toko hampir sepi. Kalau itu bisa diterima, restart langsung sudah cukup.</p><p>Kalau tidak, ada dua cara mengurangi dampaknya. Pertama, perbaiki restart-nya. Start dalam hitungan detik<sup class=\"fn\"><button type=\"button\" data-s=\"twelve-factor-app\" aria-label=\"Sumber 2\">2</button></sup> memperkecil celah. Berhenti rapi menjaga request yang sedang berjalan tidak terputus. Saat stop, systemd mengirim SIGTERM, sinyal yang meminta proses berhenti. Aplikasimu berhenti menerima koneksi baru, menyelesaikan request yang berjalan, lalu keluar.<sup class=\"fn\"><button type=\"button\" data-s=\"twelve-factor-app\" aria-label=\"Sumber 2\">2</button></sup></p><p>Kedua, pakai <em>blue/green</em>: dua lingkungan produksi yang semirip mungkin. Yang satu melayani pembeli, yang lain menerima versi baru dan dites. Lalu pengalih request (router) mengarahkan semua request ke lingkungan baru. Rollback berarti mengalihkannya kembali.<sup class=\"fn\"><button type=\"button\" data-s=\"fowler-bluegreen-deployment\" aria-label=\"Sumber 3\">3</button></sup> Di satu mesin, bentuknya dua salinan aplikasi di port berbeda, dengan proxy (program di depan aplikasi yang meneruskan request) sebagai pengalihnya. Mengarahkan proxy ke salinan baru menggantikan restart di langkah 3, jadi tidak ada celah.</p><p>Harganya: memori terpakai dua kali selama kedua salinan hidup, dan CPU ikut terpakai saat salinan baru start dan dites. Keduanya juga berbagi satu database, jadi aturan migration di Tahap 1 tetap berlaku.</p>"
+            }
+          ]
+        },
+        {
+          "title": "Tahap 3: konfigurasi bukan bagian kode",
+          "blocks": [
+            {
+              "t": "html",
+              "html": "<p>Misalkan alamat dan password database tertulis di kode toko. Memindahkan database berarti mengubah kode. Password ikut tersimpan di repositori.</p><p><em>Config</em> adalah semua nilai yang berbeda antar deploy: alamat database dan kredensial layanan pihak ketiga.<sup class=\"fn\"><button type=\"button\" data-s=\"twelve-factor-app\" aria-label=\"Sumber 2\">2</button></sup> Pisahkan dari kode dan simpan sebagai environment variable, yaitu pasangan nama dan nilai yang dibawa proses saat dijalankan.<sup class=\"fn\"><button type=\"button\" data-s=\"twelve-factor-app\" aria-label=\"Sumber 2\">2</button></sup> Ujinya: kalau repositori dibuka untuk umum sekarang, apakah ada kredensial yang bocor?<sup class=\"fn\"><button type=\"button\" data-s=\"twelve-factor-app\" aria-label=\"Sumber 2\">2</button></sup></p><p>Hasilnya, kode yang sama jalan di laptop, staging (lingkungan uji), dan produksi, hanya nilainya yang berbeda. Memindahkan toko ke database yang dikelola penyedia layanan cukup dengan mengganti satu nilai.<sup class=\"fn\"><button type=\"button\" data-s=\"twelve-factor-app\" aria-label=\"Sumber 2\">2</button></sup> Harganya: nilai itu tidak ikut tersimpan di git, jadi kamu perlu menyimpan salinannya dengan aman di tempat lain.</p>"
+            }
+          ]
+        },
+        {
+          "title": "Lebih dalam",
+          "blocks": [
+            {
+              "t": "html",
+              "html": "<p>Penunjuk <code>current</code> itu adalah symlink. Nilai yang tidak berubah antar deploy, seperti tabel routing, boleh tetap di kode.<sup class=\"fn\"><button type=\"button\" data-s=\"twelve-factor-app\" aria-label=\"Sumber 2\">2</button></sup> Sering lebih masuk akal membatalkan kode yang rusak lalu deploy ulang daripada rollback, dan tiap aplikasi harus menguji rollback-nya sendiri.<sup class=\"fn\"><button type=\"button\" data-s=\"capistrano-docs-rollbacks\" aria-label=\"Sumber 1\">1</button></sup></p><p>Blue/green juga punya varian: satu proyek mengalihkan trafik dengan me-restart web server, proyek lain berbagi satu database dan hanya mengalihkan lapisan web.<sup class=\"fn\"><button type=\"button\" data-s=\"fowler-bluegreen-deployment\" aria-label=\"Sumber 3\">3</button></sup> Dua lingkungan bisa berupa satu sistem operasi yang dibagi ke zona dengan alamat IP berbeda.<sup class=\"fn\"><button type=\"button\" data-s=\"fowler-bluegreen-deployment\" aria-label=\"Sumber 3\">3</button></sup> Kalau tiap lingkungan punya data sendiri, transaksi baru bisa hilang saat rollback. Dua usulnya: kirim transaksi ke kedua lingkungan, atau jalankan aplikasi dalam mode read-only sebelum peralihan.<sup class=\"fn\"><button type=\"button\" data-s=\"fowler-bluegreen-deployment\" aria-label=\"Sumber 3\">3</button></sup></p><p>Detail systemd, yang perilakunya bisa berbeda antar versi. Tanpa perintah stop khusus (<code>ExecStop=</code>), systemd mengirim SIGTERM lalu, kalau proses belum keluar setelah batas waktu, SIGKILL (mematikan paksa).<sup class=\"fn\"><button type=\"button\" data-s=\"systemd-service-man\" aria-label=\"Sumber 4\">4</button></sup> Celah di Tahap 2 berlaku tanpa pengaturan tambahan; pengaturan seperti socket activation bisa mengubahnya, tetapi di luar lesson ini.</p><p>Twelve-factor ditulis untuk platform ala Heroku dan terakhir diperbarui 2017.<sup class=\"fn\"><button type=\"button\" data-s=\"twelve-factor-app\" aria-label=\"Sumber 2\">2</button></sup> Sebagian faktornya perlu diterjemahkan ke VPS biasa. Menyalin <code>phone</code> ke <code>mobile</code> sekali saja tidak menangkap tulisan baru dari kode lama; kode baru bisa menulis ke kedua kolom sampai <code>phone</code> dihapus.</p>"
+            }
+          ]
+        }
+      ],
+      "sources": [
+        {
+          "id": "capistrano-docs-rollbacks",
+          "title": "Rollbacks (Capistrano documentation)",
+          "publisher": "Capistrano project",
+          "url": "https://capistranorb.com/documentation/getting-started/rollbacks/"
+        },
+        {
+          "id": "twelve-factor-app",
+          "title": "The Twelve-Factor App",
+          "publisher": "12factor.net (Heroku / Salesforce)",
+          "url": "https://12factor.net/"
+        },
+        {
+          "id": "fowler-bluegreen-deployment",
+          "title": "Blue Green Deployment",
+          "publisher": "martinfowler.com",
+          "url": "https://martinfowler.com/bliki/BlueGreenDeployment.html"
+        },
+        {
+          "id": "systemd-service-man",
+          "title": "systemd.service: Service unit configuration",
+          "publisher": "systemd project (freedesktop.org)",
+          "url": "https://www.freedesktop.org/software/systemd/man/latest/systemd.service.html"
+        }
+      ],
+      "attribution": null,
+      "questions": [
+        {
+          "id": "simple-deploys-q01",
+          "type": "order",
+          "difficulty": 2,
+          "prompt": "Urutkan langkah deploy versi baru toko, dari yang pertama sampai yang terakhir, bila kamu memakai folder release terpisah.",
+          "options": [
+            "Pindahkan `current` ke release baru, lalu restart proses",
+            "Buka beberapa halaman toko dan periksa log",
+            "Jalankan migration dari release baru",
+            "Taruh kode baru di folder release baru"
+          ],
+          "answer": [3, 2, 0, 1],
+          "explanation": "Release disiapkan lebih dulu, lalu migration yang hanya menambah dijalankan dari release yang sama, karena kode baru butuh struktur barunya sejak start. Penunjuk `current` dipindah sesudahnya, dan pemeriksaan datang terakhir karena baru bermakna setelah versi baru melayani request."
+        },
+        {
+          "id": "simple-deploys-q02",
+          "type": "mcq",
+          "difficulty": 2,
+          "prompt": "Deploy versi 2 toko menjalankan migration yang mengganti nama kolom `phone` menjadi `mobile`, dan kode versi 2 membaca `mobile`. Versi 2 ternyata punya bug lain, jadi kamu mengarahkan `current` kembali ke release versi 1 lalu restart. Apa yang terjadi?",
+          "options": [
+            "Toko kembali normal dengan kode versi 1, sebab rollback ikut membalik migration yang mengganti kolom `phone`",
+            "Kode lama error, sebab struktur tabel tetap hasil migration dan rollback tidak membaliknya",
+            "Rollback ditolak oleh sistem, sebab penunjuk tidak bisa dipindah setelah migration dijalankan",
+            "Kode versi 1 tetap jalan, sebab restart memuat ulang struktur tabel lama dari release versi 1"
+          ],
+          "answer": 1,
+          "explanation": "Rollback hanya mengembalikan kode, sedangkan struktur tabel tetap seperti hasil migration. Karena itu kode lama mencari kolom yang sudah tidak ada. Perubahan struktur yang bertahap menghindari jebakan ini."
+        },
+        {
+          "id": "simple-deploys-q03",
+          "type": "mcq",
+          "difficulty": 1,
+          "prompt": "Sebuah toko di-deploy dengan menyalin kode baru menimpa folder aplikasi, lalu restart. Versi baru ternyata crash saat start. Apa masalah utama cara deploy ini saat itu?",
+          "options": [
+            "Proses tidak bisa di-restart, sebab folder aplikasi yang sedang dipakai tidak boleh diganti",
+            "Data pembeli ikut terhapus, sebab penimpaan mengganti seluruh folder aplikasi",
+            "Versi lama tidak lagi tersedia di server, sebab isi folder sudah diganti",
+            "Database ikut berubah, sebab kode dan data disimpan dalam satu folder"
+          ],
+          "answer": 2,
+          "explanation": "Setelah ditimpa, tidak ada versi lama untuk dijalankan lagi di server. Dengan satu folder per release, versi lama tetap utuh dan kamu tinggal mengarahkan `current` kembali."
+        },
+        {
+          "id": "simple-deploys-q04",
+          "type": "mcq",
+          "difficulty": 1,
+          "prompt": "Pukul 23.00 kamu menjalankan restart lewat systemd pada aplikasi toko, tanpa pengaturan tambahan. Seorang pembeli mengirim request tepat di tengah restart. Apa yang paling mungkin terjadi?",
+          "options": [
+            "Request ditahan sampai proses baru siap, sebab systemd menyimpan antrean request",
+            "Request dijawab versi lama, sebab proses lama baru berhenti setelah request terakhir selesai",
+            "Request diulang otomatis, sebab restart menyertakan percobaan ulang untuk pembeli",
+            "Request gagal, sebab proses lama sudah berhenti sebelum proses baru siap menerima request"
+          ],
+          "answer": 3,
+          "explanation": "Restart berjalan sebagai stop lalu start, jadi ada celah tanpa proses yang menerima request. Systemd tidak menahan atau mengulang request pembeli tanpa pengaturan tambahan."
+        },
+        {
+          "id": "simple-deploys-q05",
+          "type": "multi",
+          "difficulty": 2,
+          "prompt": "Pilih dua langkah yang mengurangi dampak restart pada pembeli ketika deploy di satu mesin.",
+          "options": [
+            "Aplikasi menyelesaikan request yang berjalan lalu keluar saat menerima SIGTERM, dan start dalam beberapa detik",
+            "Restart dijalankan dua kali berturut-turut, supaya proses baru pasti menggantikan proses lama",
+            "Versi baru dijalankan di port lain dan dites dulu, lalu proxy dialihkan ke port itu",
+            "Jumlah release lama yang disimpan diperbanyak, supaya restart berjalan lebih cepat",
+            "File baru ditimpa ke folder aplikasi tanpa restart, supaya tidak ada proses yang perlu berhenti dulu"
+          ],
+          "answer": [0, 2],
+          "explanation": "Berhenti rapi menjaga request yang berjalan tidak terputus dan start cepat memperkecil celah, sedangkan dua salinan dengan peralihan proxy menghindarinya hampir seluruhnya. Restart berulang atau menyimpan lebih banyak release tidak mengubah fakta bahwa restart adalah stop lalu start."
+        },
+        {
+          "id": "simple-deploys-q06",
+          "type": "mcq",
+          "difficulty": 3,
+          "prompt": "Toko menjalankan dua salinan aplikasi di port berbeda, dengan satu proxy di depannya dan satu database bersama. Versi baru perlu menghapus kolom `phone` yang masih dibaca versi lama. Urutan mana yang paling tepat?",
+          "options": [
+            "Tambah kolom pengganti, alihkan proxy, lalu hapus `phone` sesudah stabil, sebab database dipakai bersama",
+            "Hapus kolom `phone` dulu sebelum salinan baru dijalankan, sebab versi lama berhenti dipakai setelah peralihan proxy",
+            "Jalankan migration hanya untuk salinan aplikasi baru, sebab tiap salinan aplikasi punya struktur tabel sendiri di database",
+            "Buat database kedua untuk salinan baru, sebab dua salinan aplikasi tidak boleh berbagi satu database"
+          ],
+          "answer": 0,
+          "explanation": "Kedua salinan membaca database yang sama, jadi struktur tabel harus cocok untuk dua versi selama peralihan dan rollback. Menghapus kolom lebih dulu membuat salinan lama, yang masih melayani sampai peralihan, langsung error."
+        },
+        {
+          "id": "simple-deploys-q07",
+          "type": "mcq",
+          "difficulty": 2,
+          "prompt": "Setelah pukul 22.00 toko kecil ini rata-rata hanya menerima dua request per menit. Restart saat deploy membuat toko tidak melayani request sekitar lima detik. Menjalankan dua salinan dengan proxy berarti memori terpakai dua kali lipat, padahal memori server sudah hampir penuh. Langkah mana yang paling masuk akal?",
+          "options": [
+            "Pasang dua salinan dengan proxy sekarang, sebab request gagal sekecil apa pun harus dihindari",
+            "Tetap restart langsung di jam sepi, sebab biaya dua salinan lebih besar daripada kerugiannya",
+            "Pindah ke dua server lebih dulu, sebab deploy di satu server tidak bisa dibuat aman",
+            "Timpa file tanpa restart, sebab itu menghilangkan celah sepenuhnya"
+          ],
+          "answer": 1,
+          "explanation": "Blue/green butuh memori dua kali lipat selama dua salinan hidup, jadi biaya itu tidak sepadan dengan lima detik di jam sepi. Menimpa file tanpa restart juga bukan deploy yang benar, karena proses belum tentu memakai kode baru dan versi lama sudah tertimpa."
+        },
+        {
+          "id": "simple-deploys-q08",
+          "type": "multi",
+          "difficulty": 2,
+          "prompt": "Pilih dua nilai dalam toko yang sebaiknya dipisahkan dari kode sebagai config.",
+          "options": [
+            "Daftar rute URL aplikasi",
+            "Alamat host database",
+            "Nama fungsi yang menghitung ongkos kirim",
+            "API key layanan pembayaran pihak ketiga",
+            "Rumus pembulatan harga"
+          ],
+          "answer": [1, 3],
+          "explanation": "Config adalah nilai yang berbeda antar deploy: alamat host database dan API key berbeda di laptop, staging, dan produksi. Rute, nama fungsi, dan rumus yang sama di setiap deploy boleh tetap di kode."
+        },
+        {
+          "id": "simple-deploys-q09",
+          "type": "mcq",
+          "difficulty": 1,
+          "prompt": "Alamat database toko sudah dipisah sebagai environment variable. Pemilik memindahkan database ke layanan terkelola dengan alamat baru. Apa yang perlu dilakukan di server?",
+          "options": [
+            "Mengubah kode, membuat release baru, lalu menjalankan ulang semua migration, sebab alamat itu ikut terbangun dalam kode",
+            "Menyalin kredensial baru ke repositori, sebab release berikutnya harus membawa nilainya di dalam kode",
+            "Mengganti satu nilai config lalu me-restart proses, sebab kode yang sama membaca alamat dari lingkungannya",
+            "Menjalankan dua database dalam blue/green, sebab pindah alamat membutuhkan dua lingkungan sekaligus"
+          ],
+          "answer": 2,
+          "explanation": "Karena alamat ada di config, kode tidak berubah dan cukup satu nilai yang diganti. Menyalin kredensial ke repositori justru membatalkan pemisahan config dari kode."
+        },
+        {
+          "id": "simple-deploys-q10",
+          "type": "mcq",
+          "difficulty": 2,
+          "prompt": "Release yang sama di-deploy ke staging dan produksi, dan kedua server membaca alamat database dari environment variable. Di staging toko memakai database staging. Di produksi toko ikut menyambung ke database staging. Apa penyebab yang paling mungkin?",
+          "options": [
+            "Config di produksi masih menunjuk alamat staging, sebab nilainya diatur terpisah di tiap server",
+            "Release harus dibangun ulang di produksi, sebab proses build memasukkan alamat database ke dalam release",
+            "Penunjuk `current` di produksi mengarah ke release staging, sebab tiap release membawa alamat database sendiri",
+            "Database staging dan produksi memakai password yang sama, sebab kredensial bersama membuat keduanya satu database"
+          ],
+          "answer": 0,
+          "explanation": "Kode yang sama memakai nilai config dari lingkungan masing-masing, jadi nilai produksi yang salah atau tertukar menghasilkan gejala ini. Membangun ulang release tidak mengubah nilai di server, karena alamat tidak tertanam di kode."
+        }
+      ],
+      "lab": null
+    },
+    {
+      "id": "basic-monitoring",
+      "title": "Monitoring dasar - log, metrik, dan health check",
+      "prerequisites": ["request-lifecycle"],
+      "objectives": [
+        "Bisa membedakan kegunaan log, metrik, dan health check untuk satu masalah yang sama",
+        "Bisa memilih metrik minimum untuk memantau sebuah service (rate, error, duration)",
+        "Bisa membedakan health check yang hanya menjawab \"proses hidup\" dari yang memeriksa dependency"
+      ],
+      "sections": [
+        {
+          "title": "Pengantar",
+          "blocks": [
+            {
+              "t": "html",
+              "html": "<p>Log, metric, dan health check menjawab tiga pertanyaan berbeda tentang satu masalah: apa yang terjadi, seberapa sering, dan apakah service bisa dipakai sekarang.</p>"
+            }
+          ]
+        },
+        {
+          "title": "Satu masalah, tiga alat",
+          "blocks": [
+            {
+              "t": "html",
+              "html": "<p>Misalkan toko online dari lesson sebelumnya, dengan satu aplikasi dan satu database di satu mesin, mulai gagal di halaman checkout pukul 14.05. Kamu perlu tahu apa yang rusak, seberapa parah, dan apakah sudah pulih.</p><p><em>Log</em> adalah catatan satu kejadian: kapan, apa, dan pada request mana. Contohnya <code>14:05:12 req=a81f checkout gagal: koneksi database ditolak</code>. Beri tiap request satu id supaya barisnya bisa dilacak.<sup class=\"fn\"><button type=\"button\" data-s=\"owasp-logging-cheat-sheet\" aria-label=\"Sumber 1\">1</button></sup> Jangan catat password, token, atau data kartu.<sup class=\"fn\"><button type=\"button\" data-s=\"owasp-logging-cheat-sheet\" aria-label=\"Sumber 1\">1</button></sup> Satu baris memberi sebab untuk satu request, tetapi tidak memberi tahu apakah itu terjadi sekali atau di setiap request.</p><p><em>Metric</em> adalah angka yang dihitung terus-menerus dan bisa digrafikkan. Ia menjawab seberapa sering dan sejak kapan, hal yang tidak dijawab satu baris log.<sup class=\"fn\"><button type=\"button\" data-s=\"prometheus-instrumentation-practices\" aria-label=\"Sumber 2\">2</button></sup> Grafik request gagal menunjukkan 0% sampai 14.05, lalu 40%. Sekarang kamu tahu skalanya dan kapan mulainya, jadi kamu bisa memeriksa apa yang berubah sekitar jam itu.</p><p><em>Health check</em> adalah alamat seperti <code>/health</code> yang dipanggil program pemantau (monitor) tiap menit. Ia hanya menjawab satu hal: sehat atau tidak, saat ini.<sup class=\"fn\"><button type=\"button\" data-s=\"aws-builders-implementing-health-checks\" aria-label=\"Sumber 3\">3</button></sup> Ia tidak menjelaskan sebab dan tidak menyimpan riwayat.</p>"
+            }
+          ]
+        },
+        {
+          "title": "Metric minimum: rate, error, duration",
+          "blocks": [
+            {
+              "t": "html",
+              "html": "<p>Mulailah dengan tiga metric per service, yang disebut metode <em>RED</em>. Rate adalah jumlah request per detik, error adalah persentase request yang gagal, dan duration adalah lama request.<sup class=\"fn\"><button type=\"button\" data-s=\"grafana-red-method\" aria-label=\"Sumber 4\">4</button></sup> Error dan duration langsung dirasakan pembeli: error tinggi berarti halaman gagal, duration tinggi berarti situs lambat.<sup class=\"fn\"><button type=\"button\" data-s=\"grafana-red-method\" aria-label=\"Sumber 4\">4</button></sup> Pasang alert (notifikasi otomatis ke kamu) terutama pada gejala seperti ini, bukan pada tebakan penyebab.<sup class=\"fn\"><button type=\"button\" data-s=\"google-sre-book-monitoring-ch6\" aria-label=\"Sumber 5\">5</button></sup></p><p>Di toko tadi, error 40% sementara rate dan duration normal. Itu gejalanya. Penyebabnya baru kelihatan di log. Perhatikan bahwa duration tetap normal: request yang gagal cepat tidak menaikkan duration, jadi duration normal tidak membuktikan database sehat.<sup class=\"fn\"><button type=\"button\" data-s=\"google-sre-book-monitoring-ch6\" aria-label=\"Sumber 5\">5</button></sup></p><p>Hati-hati membaca duration sebagai rata-rata. Kalau satu dari seratus request butuh 5 detik dan sisanya cepat, rata-ratanya tetap bisa sekitar 100 ms.<sup class=\"fn\"><button type=\"button\" data-s=\"google-sre-book-monitoring-ch6\" aria-label=\"Sumber 5\">5</button></sup> Pada 1.000 request per detik itu berarti sekitar 10 pembeli menunggu lama setiap detik, dan angka rata-rata tidak menunjukkannya. Lihat sebaran waktunya, bukan rata-ratanya saja. Cara membacanya dibahas di lesson percentile nanti.</p>"
+            }
+          ]
+        },
+        {
+          "title": "Health check: hidup atau sehat?",
+          "blocks": [
+            {
+              "t": "html",
+              "html": "<p>Misalkan <code>/health</code> hanya membalas 200 selama proses aplikasi berjalan. Itu <em>liveness check</em>: ia memeriksa bahwa proses ada dan port menjawab.<sup class=\"fn\"><button type=\"button\" data-s=\"aws-builders-implementing-health-checks\" aria-label=\"Sumber 3\">3</button></sup> Pukul 14.05 proses aplikasi tetap hidup, jadi <code>/health</code> tetap hijau padahal checkout gagal.</p><p><em>Dependency check</em> menguji juga apa yang dibutuhkan service, misalnya menjalankan query <code>SELECT 1</code> ke database.<sup class=\"fn\"><button type=\"button\" data-s=\"aws-builders-implementing-health-checks\" aria-label=\"Sumber 3\">3</button></sup> Check ini berubah merah pukul 14.05, dan itu yang kamu inginkan.</p><p>Satu hal perlu dijaga: jangan hubungkan hasil check ini ke restart otomatis. Me-restart aplikasi tidak menghidupkan database, jadi pakai hasilnya untuk memberi tahu kamu.</p>"
+            }
+          ]
+        },
+        {
+          "title": "Kapan cukup",
+          "blocks": [
+            {
+              "t": "html",
+              "html": "<p>Untuk toko kecil, satu dashboard (halaman grafik) dengan tiga metric RED, log dengan request id, dan satu dependency check sudah cukup. Metric yang tidak muncul di dashboard maupun alert sebaiknya dihapus, karena monitoring yang terus membesar jadi sulit diubah dan beban perawatan.<sup class=\"fn\"><button type=\"button\" data-s=\"google-sre-book-monitoring-ch6\" aria-label=\"Sumber 5\">5</button></sup> Kalau kamu bekerja sendirian tanpa jadwal jaga, kirim alert ke chat atau email dan buka dashboard tiap hari.</p>"
+            }
+          ]
+        },
+        {
+          "title": "Lebih dalam",
+          "blocks": [
+            {
+              "t": "html",
+              "html": "<p>RED setara tiga dari empat golden signals Google: traffic sama dengan rate, latency sama dengan duration, ditambah saturation.<sup class=\"fn\"><button type=\"button\" data-s=\"grafana-red-method\" aria-label=\"Sumber 4\">4</button></sup> Saturation adalah seberapa penuh resource yang paling terbatas.<sup class=\"fn\"><button type=\"button\" data-s=\"google-sre-book-monitoring-ch6\" aria-label=\"Sumber 5\">5</button></sup> Untuk service yang melayani request, metric kuncinya adalah jumlah query, jumlah error, dan latency.<sup class=\"fn\"><button type=\"button\" data-s=\"prometheus-instrumentation-practices\" aria-label=\"Sumber 2\">2</button></sup></p><p>Pisahkan latency request sukses dari yang gagal, karena error yang cepat membuat rata-rata tampak bagus.<sup class=\"fn\"><button type=\"button\" data-s=\"google-sre-book-monitoring-ch6\" aria-label=\"Sumber 5\">5</button></sup> Error juga bukan hanya HTTP 500: halaman 200 berisi data salah tetap error, dan hitungan 500 di load balancer tidak menangkapnya; itu butuh tes menyeluruh dari sisi pengguna.<sup class=\"fn\"><button type=\"button\" data-s=\"google-sre-book-monitoring-ch6\" aria-label=\"Sumber 5\">5</button></sup></p><p>Counter hanya naik dan kembali nol saat proses restart, jadi ambil laju per detiknya.<sup class=\"fn\"><button type=\"button\" data-s=\"prometheus-instrumentation-practices\" aria-label=\"Sumber 2\">2</button></sup> Statistik PostgreSQL juga kumulatif dan direset setelah crash, jadi laju butuh dua sampel.<sup class=\"fn\"><button type=\"button\" data-s=\"pg-docs-monitoring-stats\" aria-label=\"Sumber 6\">6</button></sup> Untuk mencari sebab di database, <code>pg_stat_activity</code> menampilkan satu baris per proses server, lengkap dengan state seperti <code>idle in transaction</code>.<sup class=\"fn\"><button type=\"button\" data-s=\"pg-docs-monitoring-stats\" aria-label=\"Sumber 6\">6</button></sup></p><p>Dependency check bisa memberi alarm keliru kalau yang mati adalah dependency-nya, bukan servernya. Pada banyak server di belakang load balancer, semuanya bisa dicabut sekaligus; dan tanpa perlindungan fail-open, dependency yang sebenarnya opsional berubah menjadi wajib.<sup class=\"fn\"><button type=\"button\" data-s=\"aws-builders-implementing-health-checks\" aria-label=\"Sumber 3\">3</button></sup> Di satu mesin ini tidak terjadi, karena toko memang tidak berfungsi tanpa database. Tim besar dengan jadwal jaga menilai alert lewat email cepat menjadi noise, sehingga tidak mengandalkannya.<sup class=\"fn\"><button type=\"button\" data-s=\"google-sre-book-monitoring-ch6\" aria-label=\"Sumber 5\">5</button></sup></p>"
+            }
+          ]
+        }
+      ],
+      "sources": [
+        {
+          "id": "owasp-logging-cheat-sheet",
+          "title": "Logging Cheat Sheet (OWASP Cheat Sheet Series)",
+          "publisher": "OWASP Foundation (Cheat Sheet Series)",
+          "url": "https://cheatsheetseries.owasp.org/cheatsheets/Logging_Cheat_Sheet.html"
+        },
+        {
+          "id": "prometheus-instrumentation-practices",
+          "title": "Instrumentation (Prometheus best practices)",
+          "publisher": "Prometheus Authors (Linux Foundation)",
+          "url": "https://prometheus.io/docs/practices/instrumentation/"
+        },
+        {
+          "id": "aws-builders-implementing-health-checks",
+          "title": "Implementing health checks",
+          "publisher": "Amazon Builders' Library (now served at builder.aws.com)",
+          "url": "https://builder.aws.com/content/3Ev53O39izHCtWLzp4XU6t8PC1O/implementing-health-checks"
+        },
+        {
+          "id": "grafana-red-method",
+          "title": "The RED Method: How to Instrument Your Services",
+          "publisher": "Grafana Labs",
+          "url": "https://grafana.com/blog/the-red-method-how-to-instrument-your-services/"
+        },
+        {
+          "id": "google-sre-book-monitoring-ch6",
+          "title": "Site Reliability Engineering, Chapter 6: Monitoring Distributed Systems",
+          "publisher": "Google / O'Reilly Media",
+          "url": "https://sre.google/sre-book/monitoring-distributed-systems/"
+        },
+        {
+          "id": "pg-docs-monitoring-stats",
+          "title": "PostgreSQL 18 Documentation: 27.2. The Cumulative Statistics System (incl. pg_stat_activity)",
+          "publisher": "PostgreSQL Global Development Group",
+          "url": "https://www.postgresql.org/docs/current/monitoring-stats.html"
+        }
+      ],
+      "attribution": null,
+      "questions": [
+        {
+          "id": "basic-monitoring-q01",
+          "type": "mcq",
+          "difficulty": 2,
+          "prompt": "Beberapa pembeli mengeluh checkout gagal sejak sore. Kamu ingin tahu apakah gagalnya terjadi di sebagian kecil request atau di hampir semua request, dan sejak jam berapa. Mana yang paling cepat memberi jawaban itu?",
+          "options": [
+            "Membaca log satu request yang gagal, karena isinya paling rinci untuk request itu",
+            "Melihat grafik persentase request checkout yang gagal per menit, karena terus dihitung",
+            "Memanggil `/health` dari monitor, karena ia melaporkan status service saat ini",
+            "Mengecek CPU mesin, karena beban tinggi biasanya muncul bersama error"
+          ],
+          "answer": 1,
+          "explanation": "Metric dihitung terus-menerus, jadi grafiknya menunjukkan seberapa besar masalahnya dan kapan mulai. Log (A) menjelaskan sebab satu request, tetapi tidak memberi tahu apakah itu terjadi sekali atau di tiap request."
+        },
+        {
+          "id": "basic-monitoring-q02",
+          "type": "match",
+          "difficulty": 1,
+          "prompt": "Cocokkan tiap alat monitoring dengan pertanyaan yang paling tepat dijawabnya saat checkout toko mulai gagal.",
+          "pairs": [
+            ["Log", "Apa pesan error yang dialami request dengan id a81f?"],
+            ["Metric", "Sejak jam berapa persentase request gagal naik, dan setinggi apa?"],
+            ["Health check", "Apakah service dianggap bisa dipakai menurut monitor saat ini?"]
+          ],
+          "explanation": "Log mencatat satu kejadian lengkap dengan sebabnya, metric mencatat angka dari waktu ke waktu, dan health check hanya menjawab sehat atau tidak sekarang. Kesalahan umum adalah meminta health check menjelaskan sebab, padahal ia tidak menyimpan riwayat maupun rincian."
+        },
+        {
+          "id": "basic-monitoring-q03",
+          "type": "estimate",
+          "difficulty": 2,
+          "prompt": "Selama 5 menit (300 detik), sebuah service menerima rata-rata 40 request per detik. Dari semua request itu, 240 gagal. Berapa persen request yang gagal?",
+          "answer": {
+            "min": 1.8,
+            "max": 2.2
+          },
+          "unit": "%",
+          "explanation": "Total request adalah 40 x 300 = 12.000, jadi 240 / 12.000 = 2%. Kalau 240 dibagi 300 detik kamu mendapat 0,8 gagal per detik, dan itu jumlah error per detik, bukan persentase dari request."
+        },
+        {
+          "id": "basic-monitoring-q04",
+          "type": "mcq",
+          "difficulty": 3,
+          "prompt": "Dashboard toko menunjukkan rata-rata waktu respons stabil di 100 ms dan request sekitar 1.000 per detik. Namun beberapa pembeli melapor kadang menunggu beberapa detik. Penjelasan mana yang paling mungkin?",
+          "options": [
+            "Pembeli itu memakai jaringan yang lambat, karena rata-rata server sudah menunjukkan semuanya cepat",
+            "Dashboard salah hitung, karena rata-rata yang stabil berarti tidak ada request yang lambat",
+            "Metric yang dipantau kurang, karena tiga metric tidak cukup untuk melihat request lambat",
+            "Sebagian kecil request sangat lambat, karena rata-rata menutupi request yang jarang itu"
+          ],
+          "answer": 3,
+          "explanation": "Rata-rata 100 ms bisa berjalan bersama 1% request yang butuh 5 detik, jadi sebaran waktu perlu dilihat, bukan rata-rata saja. Opsi B keliru karena rata-rata yang benar tetap bisa menyembunyikan ekor yang lambat."
+        },
+        {
+          "id": "basic-monitoring-q05",
+          "type": "multi",
+          "difficulty": 2,
+          "prompt": "Kamu hanya sempat memasang dua alert pertama untuk toko, dan ingin alert itu mewakili yang dirasakan pembeli. Dua metric mana yang paling tepat?",
+          "options": [
+            "Persentase request yang gagal, dilihat per menit",
+            "Lama request, dilihat dari sebarannya per menit",
+            "Pemakaian CPU mesin, dilihat per menit",
+            "Pemakaian memori mesin, dilihat per menit",
+            "Jumlah koneksi database yang terbuka, dilihat per menit"
+          ],
+          "answer": [0, 1],
+          "explanation": "Error dan duration adalah dua dari tiga metric RED, dan keduanya langsung dirasakan pembeli. CPU, memori, dan koneksi adalah angka mesin atau penyebab yang mungkin, lebih cocok untuk melacak sebab setelah gejalanya muncul."
+        },
+        {
+          "id": "basic-monitoring-q06",
+          "type": "mcq",
+          "difficulty": 2,
+          "prompt": "`/health` toko hanya membalas 200 selama proses aplikasi berjalan. Database mati, checkout gagal, tetapi monitor tetap hijau. Perubahan mana yang membuat check ini menangkap masalah itu?",
+          "options": [
+            "Endpoint menjalankan query ringan ke database dan membalas error kalau query itu gagal",
+            "Monitor memanggil `/health` tiap 5 detik, bukan tiap menit, supaya database yang mati lebih cepat terlihat",
+            "Endpoint membalas 200 hanya jika port aplikasi terbuka, supaya masalah database ikut tertangkap",
+            "Endpoint mengembalikan status database yang dicatat saat aplikasi start, supaya database tidak terbebani"
+          ],
+          "answer": 0,
+          "explanation": "Check yang hanya memeriksa proses tidak tahu apakah database bisa dijangkau, jadi ia perlu menguji dependency itu langsung. Memanggil lebih sering (B) hanya membuat jawaban yang sama datang lebih cepat."
+        },
+        {
+          "id": "basic-monitoring-q07",
+          "type": "mcq",
+          "difficulty": 3,
+          "prompt": "Toko memakai dependency check yang menguji database, dan kamu bisa menghubungkan hasilnya ke monitor yang me-restart aplikasi otomatis. Database mati selama 20 menit. Apa akibatnya kalau hasil check itu memicu restart otomatis?",
+          "options": [
+            "Aplikasi di-restart terus, tetapi checkout tetap gagal karena database yang rusak tidak ikut pulih",
+            "Checkout pulih lebih cepat, karena restart membuka ulang koneksi dan database ikut hidup kembali",
+            "Database ikut di-restart oleh monitor, karena monitor tahu dependency mana yang gagal",
+            "Check menjadi hijau sebentar setelah restart, sehingga masalah dianggap sudah selesai"
+          ],
+          "answer": 0,
+          "explanation": "Restart hanya menyentuh aplikasi, sedangkan yang mati adalah database, sehingga check tetap merah dan restart berulang tanpa hasil. Karena itu hasil dependency check lebih cocok dipakai untuk memberi tahu manusia."
+        },
+        {
+          "id": "basic-monitoring-q08",
+          "type": "mcq",
+          "difficulty": 3,
+          "prompt": "Pukul 14.05 dashboard menunjukkan rate normal, error 40%, dan duration normal. `/health` (hanya cek proses) tetap hijau. Log penuh baris \"koneksi database ditolak\". Kesimpulan mana yang paling tepat?",
+          "options": [
+            "Aplikasi mati, jadi `/health` salah melapor dan perlu diperbaiki",
+            "Aplikasi hidup tetapi tidak bisa memakai database, jadi check-nya perlu menguji database juga",
+            "Kode checkout punya bug, karena rate dan duration yang normal menunjukkan database baik-baik saja",
+            "Hanya sebagian pembeli terdampak, jadi cukup periksa log pembeli yang mengeluh"
+          ],
+          "answer": 1,
+          "explanation": "Proses hidup (health hijau) dan log menunjuk database, jadi yang kurang adalah check yang menguji dependency. Opsi C keliru: error yang cepat tidak menaikkan duration, jadi duration normal tidak membuktikan database sehat."
+        }
+      ],
+      "lab": null
+    },
+    {
+      "id": "single-machine-limits",
+      "title": "Batas satu mesin dan cara mengenalinya",
+      "prerequisites": ["basic-monitoring", "connection-pooling"],
+      "objectives": [
+        "Bisa mengenali apakah CPU, memori, disk, atau jumlah koneksi yang menjadi bottleneck dari gejala dan metrik",
+        "Bisa menerapkan USE method (utilization, saturation, errors) pada satu resource",
+        "Bisa memutuskan apakah menaikkan spesifikasi mesin (vertical scaling) cukup, dari data utilisasi per resource dan batas harga atau spesifikasi mesin terbesar yang tersedia"
+      ],
+      "sections": [
+        {
+          "title": "Pengantar",
+          "blocks": [
+            {
+              "t": "html",
+              "html": "<p>Satu mesin akhirnya kehabisan satu resource lebih dulu daripada yang lain. Mengetahui yang mana menentukan apakah mesin yang lebih besar sudah cukup.</p>"
+            }
+          ]
+        },
+        {
+          "title": "Mencari resource yang penuh",
+          "blocks": [
+            {
+              "t": "html",
+              "html": "<p>Misalkan toko online dari lesson sebelumnya, dengan satu aplikasi dan satu PostgreSQL di satu mesin 4 vCPU (kira-kira 4 thread prosesor), mengadakan promo. Dashboard RED menunjukkan duration naik dan error mulai muncul. Gejalanya jelas, tetapi resource mana yang penuh belum diketahui. Resource itu disebut <em>bottleneck</em>: bagian yang penuh lebih dulu dan membatasi seluruh sistem.</p><p><em>USE method</em> mengajukan tiga pertanyaan untuk satu resource.<sup class=\"fn\"><button type=\"button\" data-s=\"gregg-use-method\" aria-label=\"Sumber 1\">1</button></sup> <em>Utilization</em> adalah seberapa sibuk resource itu. <em>Saturation</em> adalah tanda resource sudah penuh: ada pekerjaan yang harus antre karena belum bisa dilayani.<sup class=\"fn\"><button type=\"button\" data-s=\"gregg-use-method\" aria-label=\"Sumber 1\">1</button></sup> Yang ketiga adalah error, yaitu berapa kali resource itu melaporkan kegagalan.<sup class=\"fn\"><button type=\"button\" data-s=\"gregg-use-method\" aria-label=\"Sumber 1\">1</button></sup></p><p>Langkahnya: daftar semua resource, periksa tiap satu, catat yang mencurigakan, lalu putuskan apakah beban dikurangi atau resource itu ditingkatkan.<sup class=\"fn\"><button type=\"button\" data-s=\"gregg-use-method\" aria-label=\"Sumber 1\">1</button></sup> Toko punya empat resource:</p><ul><li>CPU: persentase waktu sibuk, dan panjang antrean proses yang menunggu giliran.<sup class=\"fn\"><button type=\"button\" data-s=\"gregg-use-method\" aria-label=\"Sumber 1\">1</button></sup></li><li>Memori: memori bebas yang tersisa, dan paging atau swapping (sistem operasi memindahkan isi memori ke disk karena RAM habis) sebagai tanda saturation.<sup class=\"fn\"><button type=\"button\" data-s=\"gregg-use-method\" aria-label=\"Sumber 1\">1</button></sup> Kalau RAM dan swap habis, Linux bisa mematikan proses, termasuk database.<sup class=\"fn\"><button type=\"button\" data-s=\"pg-docs-kernel-resources\" aria-label=\"Sumber 2\">2</button></sup></li><li>Disk: persentase waktu sibuk, panjang antrean tunggu, dan error perangkat.<sup class=\"fn\"><button type=\"button\" data-s=\"gregg-use-method\" aria-label=\"Sumber 1\">1</button></sup></li><li>Koneksi: PostgreSQL menjalankan satu proses per koneksi, jadi koneksi memakai memori dan proses mesin.<sup class=\"fn\"><button type=\"button\" data-s=\"pg-docs-kernel-resources\" aria-label=\"Sumber 2\">2</button></sup> Batas software seperti jumlah thread yang boleh jalan bersamaan boleh diperlakukan sebagai resource.<sup class=\"fn\"><button type=\"button\" data-s=\"gregg-use-method\" aria-label=\"Sumber 1\">1</button></sup> Pool koneksi dibaca sama: utilization adalah koneksi terpakai, saturation adalah request yang menunggu koneksi.</li></ul><p>Misalkan pukul 14.30 hasilnya begini. CPU 97% sibuk dengan antrean panjang. Memori tanpa swapping. Disk sibuk 15%. Lima dari sembilan koneksi terpakai dan tidak ada yang menunggu. Bottleneck-nya CPU. Resource dengan utilization rendah, tanpa saturation dan error, bisa dicoret dari daftar tersangka.<sup class=\"fn\"><button type=\"button\" data-s=\"gregg-use-method\" aria-label=\"Sumber 1\">1</button></sup></p><p>Utilization rendah belum tentu aman. Rata-rata lima menit pernah menunjukkan CPU paling tinggi 80%, padahal CPU 100% selama beberapa detik dan latency memburuk.<sup class=\"fn\"><button type=\"button\" data-s=\"gregg-use-method\" aria-label=\"Sumber 1\">1</button></sup> Periksa saturation juga, dan pakai rata-rata yang pendek.</p>"
+            }
+          ]
+        },
+        {
+          "title": "Cukupkah mesin yang lebih besar?",
+          "blocks": [
+            {
+              "t": "html",
+              "html": "<p>Langkah paling sederhana adalah <em>vertical scaling</em>: pindah ke mesin yang lebih besar. Di AWS caranya menghentikan mesin, mengganti tipe, lalu menyalakannya lagi, dan itu memakan beberapa menit.<sup class=\"fn\"><button type=\"button\" data-s=\"aws-startups-scaling-part1-primer\" aria-label=\"Sumber 3\">3</button></sup> Selama itu toko mati.</p><p>Misalkan promo berikutnya diperkirakan tiga kali lebih ramai. CPU sudah 97% dan antre, jadi beban sebenarnya lebih tinggi dari angka itu, dan tiga kali lipatnya jauh melewati 100%. Mesin 16 vCPU punya empat kali kapasitas, jadi CPU di sana paling sedikit sekitar 73%, dan bisa lebih tinggi karena beban sebenarnya tidak terukur. Hitungan sebanding ini berlaku untuk CPU; memori, disk, dan jaringan perlu dicek sendiri dengan data USE-nya. Harganya: di keluarga tipe m7i, harga naik sebanding ukuran. Per November 2026, m7i.xlarge (4 vCPU, 16 GiB) sekitar USD 147 per bulan dan m7i.4xlarge (16 vCPU, 64 GiB) sekitar USD 589.<sup class=\"fn\"><button type=\"button\" data-s=\"aws-ec2-price-list-us-east-1\" aria-label=\"Sumber 4\">4</button></sup></p><p>Berapa jauh langkah ini bisa diulang? Tipe umum m8i.96xlarge punya 384 vCPU dan 1.536 GiB memori, sekitar USD 14.800 per bulan.<sup class=\"fn\"><button type=\"button\" data-s=\"aws-docs-ec2-general-purpose-specs\" aria-label=\"Sumber 5\">5</button></sup><sup class=\"fn\"><button type=\"button\" data-s=\"aws-ec2-price-list-us-east-1\" aria-label=\"Sumber 4\">4</button></sup> Tipe memory optimized mencapai 32.768 GiB.<sup class=\"fn\"><button type=\"button\" data-s=\"aws-docs-ec2-memory-optimized-specs\" aria-label=\"Sumber 6\">6</button></sup> Plafonnya jauh di atas kebutuhan toko, jadi untuk toko ini vertical scaling cukup dan paling murah dikerjakan.</p><p>Ada tiga harga yang dibayar. Satu mesin besar tetap satu titik kegagalan: kalau mati, toko mati.<sup class=\"fn\"><button type=\"button\" data-s=\"aws-startups-scaling-part1-primer\" aria-label=\"Sumber 3\">3</button></sup> Mesin lebih besar tidak menolong kalau yang penuh bukan resource mesin, misalnya satu query lambat atau pool yang kekecilan. Dan resize butuh downtime beberapa menit. Kalau kebutuhanmu mendekati plafon, atau toko tidak boleh mati walau beberapa menit, kamu perlu lebih dari satu mesin.</p>"
+            }
+          ]
+        },
+        {
+          "title": "Lebih dalam",
+          "blocks": [
+            {
+              "t": "html",
+              "html": "<p>USE adalah penyaring awal, bukan diagnosis lengkap. Penulisnya menyebut metode ini tidak menyelesaikan semua jenis masalah.<sup class=\"fn\"><button type=\"button\" data-s=\"gregg-use-method\" aria-label=\"Sumber 1\">1</button></sup> Query yang lambat sulit terbaca lewat tiga pertanyaan itu. Kata utilization punya dua arti, waktu sibuk atau fraksi kapasitas yang terpakai; pilih satu per grafik.<sup class=\"fn\"><button type=\"button\" data-s=\"gregg-use-method\" aria-label=\"Sumber 1\">1</button></sup></p><p>Di atas sekitar 70%, utilization bisa mulai bermasalah, karena rata-rata menyembunyikan lonjakan dan resource yang tidak bisa disela, seperti disk, lebih sering antre. Itu petunjuk, bukan batas keras.<sup class=\"fn\"><button type=\"button\" data-s=\"gregg-use-method\" aria-label=\"Sumber 1\">1</button></sup></p><p>Satu vCPU di tipe m7i adalah satu hardware thread, jadi mesin 4 vCPU hanya punya 2 core fisik.<sup class=\"fn\"><button type=\"button\" data-s=\"aws-docs-ec2-general-purpose-specs\" aria-label=\"Sumber 5\">5</button></sup> Lesson connection pooling memakai &quot;4 core&quot; sebagai contoh hitungan; untuk mesin sungguhan, cek dulu berapa core fisiknya sebelum memakai rumus ukuran pool.</p><p>Harga di atas adalah On-Demand, Linux, us-east-1, dari daftar yang terbit 14 November 2026, tanpa storage, transfer, atau diskon; harga bulanan dihitung dari harga per jam dikali 730 jam.<sup class=\"fn\"><button type=\"button\" data-s=\"aws-ec2-price-list-us-east-1\" aria-label=\"Sumber 4\">4</button></sup> Harga per vCPU tetap di keluarga m7i, tetapi u7in-32tb.224xlarge sekitar delapan kali lebih mahal per vCPU, karena harganya dihitung untuk memori yang sangat besar.<sup class=\"fn\"><button type=\"button\" data-s=\"aws-ec2-price-list-us-east-1\" aria-label=\"Sumber 4\">4</button></sup> Tipe memory optimized terbesar (1.920 vCPU) tidak punya harga di daftar itu.<sup class=\"fn\"><button type=\"button\" data-s=\"aws-docs-ec2-memory-optimized-specs\" aria-label=\"Sumber 6\">6</button></sup><sup class=\"fn\"><button type=\"button\" data-s=\"aws-ec2-price-list-us-east-1\" aria-label=\"Sumber 4\">4</button></sup> Tipe sebesar itu jarang masuk akal untuk toko biasa.</p><p>Plafon ini terus naik: pada 2015 tipe terbesar yang disebut AWS hanya sekitar 40 vCPU dan 244 GB.<sup class=\"fn\"><button type=\"button\" data-s=\"aws-startups-scaling-part1-primer\" aria-label=\"Sumber 3\">3</button></sup> Stack Overflow melayani lebih dari 200 juta request HTTP sehari pada 2016 dengan server database yang RAM-nya 384 sampai 768 GB, tetapi servernya berada di hardware sendiri dan semuanya redundan di dua data center, jadi itu bukan contoh satu mesin.<sup class=\"fn\"><button type=\"button\" data-s=\"craver-stack-overflow-architecture-2016\" aria-label=\"Sumber 7\">7</button></sup></p>"
+            }
+          ]
+        }
+      ],
+      "sources": [
+        {
+          "id": "gregg-use-method",
+          "title": "The USE Method",
+          "publisher": "brendangregg.com",
+          "url": "https://www.brendangregg.com/usemethod.html"
+        },
+        {
+          "id": "pg-docs-kernel-resources",
+          "title": "PostgreSQL 18 Documentation: 18.4. Managing Kernel Resources",
+          "publisher": "PostgreSQL Global Development Group",
+          "url": "https://www.postgresql.org/docs/current/kernel-resources.html"
+        },
+        {
+          "id": "aws-startups-scaling-part1-primer",
+          "title": "Scaling on AWS Part I: A Primer",
+          "publisher": "AWS Startups Blog (Amazon Web Services)",
+          "url": "https://aws.amazon.com/blogs/startups/scaling-on-aws-part-1-a-primer/"
+        },
+        {
+          "id": "aws-ec2-price-list-us-east-1",
+          "title": "Amazon EC2 price list file, us-east-1 (AWS Price List Bulk API)",
+          "publisher": "Amazon Web Services",
+          "url": "https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonEC2/current/us-east-1/index.json"
+        },
+        {
+          "id": "aws-docs-ec2-general-purpose-specs",
+          "title": "Specifications for Amazon EC2 general purpose instances (Amazon EC2 Instance Types guide)",
+          "publisher": "Amazon Web Services",
+          "url": "https://docs.aws.amazon.com/ec2/latest/instancetypes/gp.html"
+        },
+        {
+          "id": "aws-docs-ec2-memory-optimized-specs",
+          "title": "Specifications for Amazon EC2 memory optimized instances (Amazon EC2 Instance Types guide)",
+          "publisher": "Amazon Web Services",
+          "url": "https://docs.aws.amazon.com/ec2/latest/instancetypes/mo.html"
+        },
+        {
+          "id": "craver-stack-overflow-architecture-2016",
+          "title": "Stack Overflow: The Architecture - 2016 Edition",
+          "publisher": "nickcraver.com (author's blog; mirrored in part on stackoverflow.blog)",
+          "url": "https://nickcraver.com/blog/2016/02/17/stack-overflow-the-architecture-2016-edition/"
+        }
+      ],
+      "attribution": null,
+      "questions": [
+        {
+          "id": "single-machine-limits-q01",
+          "type": "mcq",
+          "difficulty": 2,
+          "prompt": "Saat promo, checkout toko lambat. Aplikasi dan PostgreSQL berbagi satu mesin. Datanya: CPU sibuk 35% dengan antrean kosong, memori tanpa swapping, disk sibuk 99% dengan antrean tunggu panjang, dan 4 dari 10 koneksi database terpakai tanpa request yang menunggu. Resource mana yang menjadi bottleneck?",
+          "options": [
+            "CPU, karena toko yang lambat paling sering berarti prosesor mesin kurang kuat",
+            "Disk, karena sibuk hampir penuh dan ada antrean yang panjang",
+            "Memori, karena aplikasi dan database berbagi mesin yang sama dan berebut",
+            "Koneksi, karena sebagian koneksi database sudah terpakai aplikasi"
+          ],
+          "answer": 1,
+          "explanation": "Hanya disk yang menunjukkan utilization tinggi bersama saturation (antrean). Resource lain longgar dan tanpa antrean, jadi CPU (pilihan pertama) bisa dicoret dari tersangka walau toko memang terasa lambat."
+        },
+        {
+          "id": "single-machine-limits-q02",
+          "type": "match",
+          "difficulty": 1,
+          "prompt": "Cocokkan tiap resource di satu mesin dengan tanda saturation-nya.",
+          "pairs": [
+            ["CPU", "Panjang antrean proses yang menunggu giliran prosesor"],
+            ["Memori", "Paging atau swapping ke disk"],
+            ["Disk", "Panjang antrean permintaan I/O yang menunggu perangkat"],
+            ["Pool koneksi database", "Jumlah request yang menunggu koneksi"]
+          ],
+          "explanation": "Saturation berarti ada pekerjaan yang menunggu karena resource tidak sanggup melayaninya sekarang, jadi bentuknya antrean atau pengganti antrean. Kesalahan umum adalah memakai persentase sibuk (utilization) sebagai tanda saturation."
+        },
+        {
+          "id": "single-machine-limits-q03",
+          "type": "mcq",
+          "difficulty": 2,
+          "prompt": "Pembeli melapor checkout tersendat. CPU toko 30%, disk 10%, dan memori bebas masih banyak. Di pool database, 10 dari 10 koneksi sedang dipakai dan puluhan request menunggu giliran. Bacaan mana yang paling tepat?",
+          "options": [
+            "Koneksi, karena pool-nya penuh dan ada pekerjaan yang antre",
+            "CPU, karena request yang lambat pada akhirnya selalu butuh prosesor mesin",
+            "Disk, karena setiap koneksi database pada akhirnya menulis data ke disk",
+            "Tidak ada bottleneck, karena CPU, disk, dan memori semuanya di bawah 50%"
+          ],
+          "answer": 0,
+          "explanation": "Pool koneksi bisa dibaca dengan USE: utilization penuh dan ada saturation berupa request yang menunggu. Menyimpulkan tidak ada bottleneck (pilihan terakhir) keliru karena koneksi adalah resource juga, dengan batas dan biaya memori serta proses di mesin yang sama."
+        },
+        {
+          "id": "single-machine-limits-q04",
+          "type": "estimate",
+          "difficulty": 2,
+          "prompt": "CPU sebuah mesin dicek tiap detik selama 5 menit (300 detik). Selama 20 detik CPU sibuk 100%, dan selama 280 detik sisanya sibuk 40% (angka contoh). Berapa persen utilization rata-rata selama 5 menit itu?",
+          "answer": {
+            "min": 43,
+            "max": 45
+          },
+          "unit": "%",
+          "explanation": "Rata-ratanya (20 × 100 + 280 × 40) / 300 = 44%. Merata-ratakan 100 dan 40 begitu saja memberi 70%, padahal 20 detik di 100% hampir tak terlihat dalam angka 44% itu, yang menunjukkan kenapa rata-rata panjang bisa menyembunyikan saturation."
+        },
+        {
+          "id": "single-machine-limits-q05",
+          "type": "mcq",
+          "difficulty": 3,
+          "prompt": "Grafik CPU toko dengan rata-rata lima menit menunjukkan sekitar 60%. Pembeli tetap melapor checkout kadang tersendat beberapa detik, dan CPU kadang terasa penuh sebentar. Langkah mana yang paling tepat?",
+          "options": [
+            "Anggap CPU aman, karena rata-rata lima menit 60% masih jauh di bawah batas 100%",
+            "Naikkan mesin dua tingkat sekarang, karena rata-rata tidak bisa dipercaya untuk keputusan",
+            "Lihat antrean CPU dan rata-rata per detik, karena lonjakan singkat tertutup",
+            "Periksa memori dulu, karena CPU yang rendah berarti masalahnya pasti di resource lain"
+          ],
+          "answer": 2,
+          "explanation": "Rata-rata panjang bisa menutupi CPU yang penuh beberapa detik, dan saturation (antrean) menunjukkannya lebih langsung. Menaikkan mesin dua tingkat (pilihan kedua) belum punya bukti bahwa CPU memang bottleneck."
+        },
+        {
+          "id": "single-machine-limits-q06",
+          "type": "order",
+          "difficulty": 2,
+          "prompt": "Susun langkah menyelidiki bottleneck dengan USE method pada satu mesin, dari yang pertama sampai terakhir.",
+          "options": [
+            "Periksa error, utilization, dan saturation untuk tiap resource",
+            "Putuskan apakah beban dikurangi atau resource itu ditingkatkan",
+            "Tulis daftar semua resource mesin",
+            "Catat resource yang mencurigakan sebagai kandidat bottleneck"
+          ],
+          "answer": [2, 0, 3, 1],
+          "explanation": "Daftar resource dibuat lebih dulu supaya tidak ada yang terlewat, lalu tiap resource diperiksa dan temuannya dicatat sebagai kandidat. Keputusan datang terakhir, setelah semua resource diperiksa dan kandidatnya tercatat."
+        },
+        {
+          "id": "single-machine-limits-q07",
+          "type": "estimate",
+          "difficulty": 2,
+          "prompt": "Toko memakai mesin 8 vCPU dengan CPU puncak 52%. Beban puncak diperkirakan naik tiga kali. Kamu berencana pindah ke mesin 32 vCPU. Anggap pemakaian CPU naik sebanding beban dan kapasitas sebanding jumlah vCPU. Berapa persen CPU puncak di mesin baru?",
+          "answer": {
+            "min": 38,
+            "max": 40
+          },
+          "unit": "%",
+          "explanation": "Beban baru setara 52 × 3 = 156% dari mesin lama, dan kapasitas baru 4 kali lebih besar, jadi 156 / 4 = 39%. Berhenti di 156% berarti lupa membagi dengan kapasitas baru, dan hasilnya tampak seperti mesin yang kelebihan beban."
+        },
+        {
+          "id": "single-machine-limits-q08",
+          "type": "mcq",
+          "difficulty": 3,
+          "prompt": "Database toko berjalan di mesin 16 vCPU dengan CPU puncak sekitar 60%, sedangkan disk dan memori lega. Beban diperkirakan naik dua kali dalam enam bulan. Di keluarga tipe yang dipakai, harga naik sebanding ukuran dan tersedia tipe sampai ratusan vCPU. Keputusan mana yang paling masuk akal?",
+          "options": [
+            "Pecah database ke beberapa mesin sekarang, karena satu mesin akan segera mentok nanti",
+            "Tunggu sampai CPU lebih dari 90%, karena baru saat itu perlu bertindak",
+            "Pilih tipe 128 vCPU sekarang, karena sekali beli tidak perlu dicek lagi",
+            "Pindah ke tipe 32 vCPU, karena CPU kira-kira 60% lagi dengan biaya dua kali"
+          ],
+          "answer": 3,
+          "explanation": "Dua kali beban pada 32 vCPU memberi CPU sekitar 60% lagi, plafon tipe masih jauh, dan biayanya dua kali, jadi vertical scaling cukup. Memecah database sekarang (pilihan pertama) menambah kerumitan padahal plafon satu mesin jauh di atas kebutuhan ini."
+        },
+        {
+          "id": "single-machine-limits-q09",
+          "type": "multi",
+          "difficulty": 2,
+          "prompt": "Pilih dua keadaan yang menunjukkan bahwa mesin yang lebih besar saja belum cukup untuk toko.",
+          "options": [
+            "Toko harus tetap menerima pesanan walaupun satu mesin mati",
+            "CPU puncak 65% dan tipe satu tingkat di atasnya berharga dua kali lipat",
+            "Kebutuhan CPU hasil proyeksi hampir sama dengan tipe terbesar yang tersedia",
+            "Memori mesin terpakai 50% dan tidak ada swapping",
+            "Tim baru saja memastikan bahwa bottleneck-nya adalah CPU"
+          ],
+          "answer": [0, 2],
+          "explanation": "Satu mesin, sebesar apa pun, tetap satu titik kegagalan, dan plafon ukuran memang ada. Keadaan lain (pilihan kedua, keempat, dan kelima) menunjukkan ruang untuk naik satu tingkat atau tidak menyangkut batas mesin sama sekali."
+        },
+        {
+          "id": "single-machine-limits-q10",
+          "type": "mcq",
+          "difficulty": 2,
+          "prompt": "Toko naik dari mesin 4 vCPU ke 16 vCPU, tetapi halaman pesanan tetap lambat. CPU hanya 30% tanpa antrean, memori dan disk lega, 4 dari 10 koneksi terpakai tanpa antrean, dan satu query ke tabel pesanan makan 3 detik. Kenapa mesin yang lebih besar tidak menolong?",
+          "options": [
+            "Query itu menunggu koneksi database, jadi pool-nya yang perlu diperbesar dulu",
+            "Tidak ada resource mesin yang penuh, jadi ukuran mesin tidak mempercepat query itu",
+            "Perlu tipe yang lebih besar lagi, karena kenaikan pertama belum cukup jauh dari kebutuhan toko",
+            "Perlu mesin kedua, karena satu mesin tidak bisa menjalankan aplikasi dan database sekaligus dengan baik"
+          ],
+          "answer": 1,
+          "explanation": "Data USE tidak menunjukkan resource yang penuh, jadi lambatnya berasal dari hal lain seperti satu query yang tidak efisien. Tipe yang lebih besar lagi (pilihan ketiga) hanya menambah biaya tanpa mengubah penyebabnya."
+        }
+      ],
+      "lab": {
+        "id": "single-machine-limits-lab",
+        "title": "Mesin database toko saat promo",
+        "goal": "Saat promo, latency p99 toko naik dan sebagian permintaan gagal karena timeout, sementara CPU database hampir selalu penuh. Turunkan utilisasi database ke bawah 70%, jaga latency p99 di bawah 300 ms dan error di bawah 1%, tanpa memakai mesin lebih dari 16 core.\n",
+        "mode": "tune",
+        "difficulty": 2,
+        "duration_min": 15,
+        "illustrative": true,
+        "illustrative_note": "Katalog simulator belum mendefinisikan ukuran mesin database. Lab ini mengasumsikan parameter cores adalah jumlah core CPU database, tiap query memakai satu core selama waktu query-nya, dan pool koneksi cukup besar sehingga tidak membatasi. Memori dan disk tidak dimodelkan. Angka dan bentuk kurvanya ilustrasi, bukan ukuran mesin atau harga nyata.",
+        "topology": {
+          "nodes": [
+            {
+              "id": "users",
+              "type": "client",
+              "params": {
+                "timeout_ms": 2000,
+                "retries": 0
+              }
+            },
+            {
+              "id": "app",
+              "type": "api-server",
+              "params": {
+                "instances": 3,
+                "threads": 16,
+                "service_ms": 5
+              }
+            },
+            {
+              "id": "db",
+              "type": "db",
+              "params": {
+                "pool": 16,
+                "read_ms": 40,
+                "write_ms": 60,
+                "cores": 4
+              }
+            }
+          ],
+          "edges": [
+            ["users", "app"],
+            ["app", "db"]
+          ]
+        },
+        "traffic": {
+          "read_share": 0.8,
+          "schedule": [
+            {
+              "at_s": 0,
+              "rate": 40
+            },
+            {
+              "at_s": 120,
+              "rate": 150
+            }
+          ]
+        },
+        "allowed_edits": [
+          {
+            "node": "db",
+            "param": "cores",
+            "min": 1,
+            "max": 64
+          }
+        ],
+        "targets": [
+          {
+            "id": "db-load",
+            "metric": "utilization",
+            "node": "db",
+            "window": {
+              "from_s": 180,
+              "to_s": 600
+            },
+            "aggregate": "mean",
+            "op": "<",
+            "value": 0.7,
+            "feedback_fail": "Utilisasi database masih 70% atau lebih: ruang untuk lonjakan terlalu tipis.",
+            "feedback_pass": "Utilisasi database di bawah 70% saat jam ramai."
+          },
+          {
+            "id": "latency-p99-toko",
+            "metric": "latency_ms",
+            "window": {
+              "from_s": 180,
+              "to_s": 600
+            },
+            "aggregate": "p99",
+            "op": "<=",
+            "value": 300,
+            "feedback_fail": "Latency p99 masih di atas 300 ms: permintaan masih antre menunggu CPU database.",
+            "feedback_pass": "Latency p99 sudah di bawah 300 ms."
+          },
+          {
+            "id": "tetap-sukses",
+            "metric": "error_rate",
+            "window": {
+              "from_s": 180,
+              "to_s": 600
+            },
+            "aggregate": "mean",
+            "op": "<=",
+            "value": 0.01,
+            "feedback_fail": "Masih ada permintaan yang gagal lebih dari 1%.",
+            "feedback_pass": "Hampir semua permintaan berhasil."
+          }
+        ],
+        "structural_rules": [
+          {
+            "id": "anggaran-mesin",
+            "predicate": "param-range",
+            "args": {
+              "node": "db",
+              "param": "cores",
+              "max": 16
+            },
+            "feedback_fail": "Mesin melewati anggaran 16 core; kapasitas berlebih hanya menambah biaya.",
+            "feedback_pass": "Ukuran mesin masih dalam anggaran."
+          }
+        ],
+        "hints": [
+          {
+            "tier": 1,
+            "text": "Bandingkan grafik utilisasi database dengan latency: keduanya naik bersamaan saat promo mulai."
+          },
+          {
+            "tier": 2,
+            "text": "Perhatikan seberapa penuh kapasitas pengolah database dibanding pekerjaan yang datang tiap detik, dan apakah ada permintaan yang antre."
+          },
+          {
+            "tier": 3,
+            "text": "Kebutuhan kapasitas kira-kira laju permintaan dikali lama satu query dalam detik. Kapasitas harus berada di atas kebutuhan itu dengan ruang sisa, tetapi tidak jauh melewati anggaran."
+          }
+        ],
+        "reference_solution": [
+          {
+            "node": "db",
+            "param": "cores",
+            "value": 12
+          }
+        ],
+        "wrong_answers": [
+          {
+            "edits": [
+              {
+                "node": "db",
+                "param": "cores",
+                "value": 4
+              }
+            ],
+            "reason": "Empat core jauh di bawah kebutuhan puncak, jadi CPU jenuh, permintaan antre, dan latency serta error naik."
+          },
+          {
+            "edits": [
+              {
+                "node": "db",
+                "param": "cores",
+                "value": 8
+              }
+            ],
+            "reason": "Delapan core hanya sedikit di atas kebutuhan puncak, jadi utilisasi sekitar 82% dan tidak ada ruang untuk lonjakan."
+          },
+          {
+            "edits": [
+              {
+                "node": "db",
+                "param": "cores",
+                "value": 64
+              }
+            ],
+            "brute_force": true,
+            "reason": "Enam puluh empat core melewati anggaran 16 core dan hampir seluruhnya menganggur, jadi biayanya terbuang."
+          }
+        ],
+        "debrief": "Saat puncak, 150 permintaan per detik dengan rata-rata lama query 0,8 × 40 + 0,2 × 60 = 44 ms membutuhkan sekitar 6,6 core bekerja bersamaan. Mesin 4 core jenuh: utilisasi mencapai batas, permintaan antre, lalu latency dan error naik. Di 8 core permintaan terlayani, tetapi utilisasi sekitar 82% dan lonjakan kecil langsung membentuk antrean. Agar utilisasi di bawah 70%, kebutuhan 6,6 core perlu kapasitas minimal sekitar 9,4 core, jadi 10 ke atas. Angka 70% hanyalah petunjuk, bukan batas keras. Mesin 64 core melewati anggaran dan hanya terpakai sekitar 10%. Pola yang sama berlaku di sistem nyata: baca utilisasi dan antrean dulu, hitung kapasitas dari kebutuhan, lalu pilih ukuran satu atau dua tingkat di atasnya, karena harga per ukuran naik sebanding.\n"
+      }
+    }
+  ]
+}
