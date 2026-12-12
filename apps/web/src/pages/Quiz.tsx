@@ -440,7 +440,15 @@ function Match({
           <button
             key={i}
             type="button"
-            className={checked ? (pairs[i] === i ? "opt right" : "opt wrong") : "opt"}
+            className={
+              checked
+                ? pairs[i] === i
+                  ? "opt right"
+                  : "opt wrong"
+                : pairs[i] !== undefined
+                  ? "opt paired"
+                  : "opt"
+            }
             aria-pressed={sel === i}
             disabled={checked}
             onClick={() => pickLeft(i)}
@@ -457,7 +465,7 @@ function Match({
             <button
               key={r}
               type="button"
-              className="opt"
+              className={l !== undefined && !checked ? "opt paired" : "opt"}
               disabled={checked || (sel === null && l === undefined)}
               aria-label={l !== undefined ? `${text}, ${S.quiz.picked(no(l))}` : text}
               onClick={() => pickRight(r)}

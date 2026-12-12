@@ -1970,3 +1970,8 @@ figure.fig2 figcaption {
   font: 12px/1.4 var(--mono);
   color: var(--dim);
 }
+/* A matched pair: a quiet accent, so the open items stand out as what is left to do. */
+.opt.paired {
+  border-color: color-mix(in srgb, var(--acc) 45%, var(--line2));
+  background: color-mix(in srgb, var(--acc) 6%, var(--bg2));
+}
