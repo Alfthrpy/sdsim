@@ -46,6 +46,19 @@ function shuffled<T>(arr: T[], key: string): Array<[T, number]> {
   return a;
 }
 
+/** A stable shuffle in which no item stays beside its own pair, so no answer can be read straight across. */
+function deranged<T>(arr: T[], key: string): Array<[T, number]> {
+  for (let attempt = 0; attempt < 24; attempt++) {
+    const a = shuffled(arr, attempt === 0 ? key : `${key}#${attempt}`);
+    if (a.every(([, i], k) => i !== k)) return a;
+  }
+  // A shift by one always moves every item.
+  return arr.map((_, k): [T, number] => {
+    const i = (k + 1) % arr.length;
+    return [arr[i] as T, i];
+  });
+}
+
 /** A number as people type it in Indonesian: comma for decimals, dots for thousands. */
 export function parseNum(raw: string): number | null {
   let s = raw.replace(/\s/g, "");
@@ -363,7 +376,9 @@ function Order({
             <button
               key={i}
               type="button"
-              className={good === undefined ? "opt pop" : good ? "opt pop right" : "opt pop wrong"}
+              className={
+                good === undefined ? "opt fresh" : good ? "opt fresh right" : "opt fresh wrong"
+              }
               aria-pressed="true"
               disabled={checked}
               onClick={() => setAns(cur.filter((x) => x !== i))}
@@ -409,7 +424,7 @@ function Match({
   const [sel, setSel] = useState<number | null>(null);
   const right = useMemo(
     () =>
-      shuffled(
+      deranged(
         q.pairs.map((x) => x[1]),
         q.id,
       ),
@@ -453,7 +468,12 @@ function Match({
             disabled={checked}
             onClick={() => pickLeft(i)}
           >
-            <span>{l}</span>
+            <span>
+              {l}
+              {checked && pairs[i] !== i && (
+                <small className="fix">{S.quiz.rightPair(q.pairs[i]?.[1] ?? "")}</small>
+              )}
+            </span>
             <span>{pairs[i] !== undefined && <span className="chip">{no(i)}</span>}</span>
           </button>
         ))}
@@ -465,7 +485,15 @@ function Match({
             <button
               key={r}
               type="button"
-              className={l !== undefined && !checked ? "opt paired" : "opt"}
+              className={
+                checked
+                  ? l === r
+                    ? "opt right"
+                    : "opt wrong"
+                  : l !== undefined
+                    ? "opt paired"
+                    : "opt"
+              }
               disabled={checked || (sel === null && l === undefined)}
               aria-label={l !== undefined ? `${text}, ${S.quiz.picked(no(l))}` : text}
               onClick={() => pickRight(r)}

@@ -345,6 +345,8 @@ export function Lab({
                     {S.lab.design(checkedValue ?? base)}
                   </button>
                 </div>
+              ) : value !== base ? (
+                <span>{S.lab.notRunYet(base, value)}</span>
               ) : (
                 <span>{t("ui.play.seed", { seed: 1, total: SEEDS.length })}</span>
               )}
@@ -633,18 +635,36 @@ export function Lab({
                     </motion.span>
                   ))}
                 </div>
-                <ul style={{ margin: "6px 0 0", paddingLeft: 18, fontSize: 14 }}>
-                  {lab.targets.map((target) => {
-                    const ok = checked.seeds.every(
-                      (s) => s.targets.find((x) => x.id === target.id)?.pass === true,
-                    );
-                    return (
-                      <li key={target.id}>{ok ? target.feedback_pass : target.feedback_fail}</li>
-                    );
-                  })}
-                  {rule !== undefined && (
-                    <li>{checkedRuleOk ? rule.feedback_pass : rule.feedback_fail}</li>
-                  )}
+                <ul className="vlist">
+                  {[
+                    ...lab.targets.map((target) => {
+                      const ok = checked.seeds.every(
+                        (s) => s.targets.find((x) => x.id === target.id)?.pass === true,
+                      );
+                      return {
+                        id: target.id,
+                        ok,
+                        text: ok ? target.feedback_pass : target.feedback_fail,
+                      };
+                    }),
+                    ...(rule !== undefined
+                      ? [
+                          {
+                            id: "rule",
+                            ok: checkedRuleOk,
+                            text: checkedRuleOk ? rule.feedback_pass : rule.feedback_fail,
+                          },
+                        ]
+                      : []),
+                  ]
+                    // What still fails comes first, so the next step is the first line.
+                    .sort((a, b) => Number(a.ok) - Number(b.ok))
+                    .map((line) => (
+                      <li key={line.id} className={line.ok ? "ok" : "no"}>
+                        <span aria-hidden="true">{line.ok ? <ICheck /> : <ICross />}</span>
+                        <span>{line.text}</span>
+                      </li>
+                    ))}
                 </ul>
                 <span className="faint" style={{ fontSize: 12 }}>
                   {S.lab.attempts(attempts)}

@@ -61,12 +61,12 @@ function layout(W: number, appCount: number): Layout {
   const narrow = W < 540;
   const mk = (pts: Pt[], key: string): Edge => ({ pts, len: segLen(pts), key, share: appCount });
   if (!narrow) {
-    const H = 312;
+    const H = 344;
     // Heights leave room for every line a node can show (the users box gains a failure line).
     const users: Box = { x: 0, y: H / 2 - 46, w: 120, h: 92 };
     const db: Box = { x: W - 212, y: H / 2 - 108, w: 212, h: 216 };
     const aw = 136;
-    const ah = 86;
+    const ah = 100;
     const ax = Math.round(users.w + (db.x - users.w - aw) / 2);
     const gap = (H - 16 - appCount * ah) / Math.max(1, appCount - 1);
     const apps = Array.from({ length: appCount }, (_, i) => ({
@@ -116,9 +116,9 @@ function layout(W: number, appCount: number): Layout {
     x: i * (aw + gapX),
     y: 152,
     w: aw,
-    h: 92,
+    h: 100,
   }));
-  const db: Box = { x: 0, y: 316, w: W, h: 212 };
+  const db: Box = { x: 0, y: 324, w: W, h: 212 };
   const H = db.y + db.h;
   const edges: Edge[] = [];
   const g = 18;

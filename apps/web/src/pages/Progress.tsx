@@ -33,23 +33,19 @@ export function ProgressPage({ progress }: { progress: Progress }): ReactElement
           </div>
         </div>
       </div>
-      <div className="panel" style={{ marginTop: 24, padding: "4px 20px" }}>
+      <div className="panel plist">
         {concepts.map((c) => {
           const p = progress.concepts[c.id];
           const step = nextStepOf(c, p);
           const readN = p?.read === true ? c.sections.length : p?.sec !== undefined ? p.sec + 1 : 0;
+          const kinds =
+            c.lab !== null ? (["read", "quiz", "lab"] as const) : (["read", "quiz"] as const);
+          const doneN = kinds.filter((k) => isDone(c, p, k)).length;
           return (
             <a
               key={c.id}
+              className="prow"
               href={step === null ? href({ name: "read", id: c.id }) : stepHref(c, step, p)}
-              style={{
-                display: "grid",
-                gridTemplateColumns: "32px 1fr",
-                gap: 12,
-                padding: "14px 0",
-                borderTop: "1px solid var(--line)",
-                textDecoration: "none",
-              }}
             >
               <span
                 className={step === null ? "mono" : "mono dim"}
@@ -76,6 +72,15 @@ export function ProgressPage({ progress }: { progress: Progress }): ReactElement
                     </span>
                   )}
                 </span>
+              </span>
+              <span
+                className="psteps"
+                role="img"
+                aria-label={S.progress.stepsOf(doneN, kinds.length)}
+              >
+                {kinds.map((k) => (
+                  <i key={k} className={isDone(c, p, k) ? "on" : undefined} />
+                ))}
               </span>
             </a>
           );

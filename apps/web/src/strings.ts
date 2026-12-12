@@ -123,6 +123,7 @@ export const S = {
       `${u} terhubung ke ${a}, lalu ${d}, keduanya di ${m}`,
   },
   quiz: {
+    rightPair: (text: string) => `Pasangan tepat: ${text}`,
     kicker: (n: string) => `Konsep ${n} · Latihan`,
     session: (i: number, n: number) => `Sesi ${i} dari ${n}`,
     question: (i: number, n: number) => `Soal ${i} dari ${n}`,
@@ -235,6 +236,8 @@ export const S = {
     viewDesign: "Lihat desainmu",
     showing: (which: string) => `Diputar: ${which}`,
     dirty: "Ukuran berubah. Periksa lagi untuk melihat hasilnya.",
+    notRunYet: (from: number, to: number) =>
+      `Diputar: kondisi awal, ${from} core. Periksa untuk menjalankan ${to} core.`,
     failedRun: "Simulasi berhenti karena kesalahan. Coba lagi.",
     allSeeds: (k: number) => `Desain yang sama dijalankan ${k} kali dengan urutan acak berbeda.`,
     passTitle: "Lolos",
@@ -242,6 +245,7 @@ export const S = {
     failTitle: "Belum lolos",
   },
   progress: {
+    stepsOf: (n: number, k: number) => `${n} dari ${k} langkah selesai`,
     title: "Progres",
     lead: "Semua progres tersimpan di browser ini saja. Tidak ada akun dan tidak ada yang dikirim ke server.",
     reset: "Hapus progres",
