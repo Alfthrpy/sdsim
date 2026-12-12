@@ -492,13 +492,13 @@ button.tag {
   background: var(--ok);
   box-shadow: none;
 }
-.pips i.h {
+.pips i.half {
   background: linear-gradient(to top, var(--ok) 50%, transparent 50%);
 }
 .pips i.nx {
   box-shadow: inset 0 0 0 2px var(--acc);
 }
-.pips i.h.nx {
+.pips i.half.nx {
   background: linear-gradient(to top, var(--acc) 50%, transparent 50%);
 }
 .figs {

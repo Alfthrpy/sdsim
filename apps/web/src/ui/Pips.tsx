@@ -18,9 +18,9 @@ export function Pips({
   next: Step | null;
 }): ReactElement {
   const steps = stepsOf(concept);
-  const state = (s: Step): "d" | "h" | "" =>
-    isDone(concept, p, s) ? "d" : isStarted(concept, p, s) ? "h" : "";
-  const word = { d: S.list.done, h: S.list.started, "": S.list.todo };
+  const state = (s: Step): "d" | "half" | "" =>
+    isDone(concept, p, s) ? "d" : isStarted(concept, p, s) ? "half" : "";
+  const word = { d: S.list.done, half: S.list.started, "": S.list.todo };
   const label = steps.map((s) => `${S.steps[s]} ${word[state(s)]}`).join(", ");
   return (
     <span className="pips" role="img" aria-label={label}>
