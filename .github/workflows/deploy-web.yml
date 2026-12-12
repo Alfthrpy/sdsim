@@ -1,0 +1,72 @@
+# Builds apps/web and deploys it to Cloudflare Pages (S-114).
+# Pushes to main publish the production site; pushes to t/* branches publish a preview with its own URL.
+# Needs two repository secrets, set by the owner: CLOUDFLARE_API_TOKEN (Account > Cloudflare Pages > Edit)
+# and CLOUDFLARE_ACCOUNT_ID. Without them the job builds and skips the deploy.
+name: deploy-web
+on:
+  push:
+    branches: [main, "t/**"]
+    paths:
+      - "apps/web/**"
+      - "packages/**"
+      - "contract/**"
+      - "package.json"
+      - "package-lock.json"
+      - ".nvmrc"
+      - ".github/workflows/deploy-web.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  deployments: write
+
+concurrency:
+  group: deploy-web-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  PAGES_PROJECT: sdlab
+  WRANGLER: wrangler@4.173.1
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - run: npm run build -w @sdsim/web
+
+      - name: Check secrets
+        id: secrets
+        run: |
+          if [ -n "$CLOUDFLARE_API_TOKEN" ] && [ -n "$CLOUDFLARE_ACCOUNT_ID" ]; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::Cloudflare secrets are not set; the site was built but not deployed."
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Create the Pages project once
+        if: steps.secrets.outputs.ready == 'true'
+        run: |
+          if npx --yes "$WRANGLER" pages project list --json | grep -q "\"$PAGES_PROJECT\""; then
+            echo "Pages project $PAGES_PROJECT exists."
+          else
+            npx --yes "$WRANGLER" pages project create "$PAGES_PROJECT" --production-branch=main
+          fi
+
+      - name: Deploy
+        if: steps.secrets.outputs.ready == 'true'
+        run: >
+          npx --yes "$WRANGLER" pages deploy apps/web/dist
+          --project-name="$PAGES_PROJECT"
+          --branch="$GITHUB_REF_NAME"
+          --commit-hash="$GITHUB_SHA"
+          --commit-dirty=true
