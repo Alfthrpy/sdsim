@@ -66,7 +66,7 @@ function layout(W: number, appCount: number): Layout {
     const users: Box = { x: 0, y: H / 2 - 46, w: 120, h: 92 };
     const db: Box = { x: W - 212, y: H / 2 - 108, w: 212, h: 216 };
     const aw = 136;
-    const ah = 72;
+    const ah = 86;
     const ax = Math.round(users.w + (db.x - users.w - aw) / 2);
     const gap = (H - 16 - appCount * ah) / Math.max(1, appCount - 1);
     const apps = Array.from({ length: appCount }, (_, i) => ({
@@ -118,7 +118,7 @@ function layout(W: number, appCount: number): Layout {
     w: aw,
     h: 92,
   }));
-  const db: Box = { x: 0, y: 316, w: W, h: 196 };
+  const db: Box = { x: 0, y: 316, w: W, h: 212 };
   const H = db.y + db.h;
   const edges: Edge[] = [];
   const g = 18;
@@ -182,7 +182,9 @@ export interface SceneProps {
 }
 
 export function Scene(props: SceneProps): ReactElement {
-  const { series, t, playing, instances, cores } = props;
+  const { series, playing, instances, cores } = props;
+  // At the end of the run the clock reads the run's length; the last recorded second is one before it.
+  const t = Math.min(props.t, Math.max(0, series.seconds - 1));
   const [wrapRef, W] = useWidth<HTMLDivElement>();
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const reduced = useReducedMotion();

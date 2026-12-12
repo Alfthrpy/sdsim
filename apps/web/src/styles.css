@@ -1955,17 +1955,18 @@ figure.fig2 figcaption {
   border-radius: 10px;
   box-sizing: border-box;
 }
-.dbload {
+.snode .dbload {
   display: flex;
-  align-items: baseline;
-  gap: 8px;
+  flex-direction: column;
+  gap: 2px;
 }
-.dbload b {
-  font: 600 26px var(--mono);
+.snode .dbload b {
+  display: block;
+  font: 600 26px/1.1 var(--mono);
   font-variant-numeric: tabular-nums;
   color: var(--ink);
 }
-.dbload span {
-  font-size: 13px;
+.snode .dbload span {
+  font: 12px/1.4 var(--mono);
   color: var(--dim);
 }
