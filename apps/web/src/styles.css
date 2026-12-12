@@ -1370,6 +1370,14 @@ figure.fig2 figcaption {
   border-color: var(--bad);
   color: #2a0d0a;
 }
+.opt.right .chip {
+  background: var(--ok);
+  color: #0a1a0d;
+}
+.opt.wrong .chip {
+  background: var(--bad);
+  color: #2a0d0a;
+}
 .opt:disabled {
   cursor: default;
 }
@@ -1383,14 +1391,19 @@ figure.fig2 figcaption {
   margin-top: 20px;
 }
 .match .col {
-  display: flex;
-  flex-direction: column;
+  /* Equal rows in both columns, so a pair of rows lines up side by side. */
+  display: grid;
+  grid-auto-rows: 1fr;
   gap: 8px;
 }
 .match .opt {
   grid-template-columns: 1fr auto;
   min-height: 64px;
   align-items: center;
+}
+/* Room for the pair number from the start, so text does not rewrap when a number appears. */
+.match .opt > span:last-child {
+  min-width: 22px;
 }
 .chip {
   display: inline-grid;

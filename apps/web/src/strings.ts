@@ -148,6 +148,7 @@ export const S = {
     allRight: "Semua tepat.",
     almost: "Hampir semua tepat.",
     sessionDone: "Sesi selesai.",
+    sessionDoneLabel: "Sesi selesai",
     allRightBody: "Pemahamanmu untuk bagian ini sudah kuat.",
     reviewBody: "Baca lagi pembahasan soal yang belum tepat, lalu coba sesi berikutnya.",
     toLab: "Coba di lab",

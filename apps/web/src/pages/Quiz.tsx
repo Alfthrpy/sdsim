@@ -172,7 +172,7 @@ export function Quiz({
       <div className="qtop">
         <span className="k">
           {finished
-            ? S.quiz.sessionDone
+            ? S.quiz.sessionDoneLabel
             : q !== undefined
               ? S.quiz.question(qi + 1, set.length)
               : ""}
@@ -250,7 +250,14 @@ export function Quiz({
 
 function Mark({ ok }: { ok: boolean }): ReactElement {
   return (
-    <span style={{ color: ok ? "var(--ok)" : "var(--bad)", display: "inline-flex" }}>
+    <span
+      style={{
+        color: ok ? "var(--ok)" : "var(--bad)",
+        display: "inline-flex",
+        alignItems: "center",
+        height: "1.45em",
+      }}
+    >
       {ok ? <ICheck /> : <ICross />}
     </span>
   );
