@@ -1,10 +1,13 @@
 import type { ReactElement } from "react";
 import type { Concept } from "../content.ts";
-import { isDone, stepsOf, type Step } from "../progress.ts";
+import { isDone, isStarted, stepsOf, type Step } from "../progress.ts";
 import type { ConceptProgress } from "../store.ts";
 import { S } from "../strings.ts";
 
-/** One small square per step of a concept: filled when done, ringed when it is the unit's next step. */
+/**
+ * One small square per step of a concept: filled when done, half filled when begun,
+ * ringed when it is the unit's next step.
+ */
 export function Pips({
   concept,
   p,
@@ -15,13 +18,14 @@ export function Pips({
   next: Step | null;
 }): ReactElement {
   const steps = stepsOf(concept);
-  const label = steps
-    .map((s) => `${S.steps[s]} ${isDone(concept, p, s) ? S.list.done : S.list.todo}`)
-    .join(", ");
+  const state = (s: Step): "d" | "h" | "" =>
+    isDone(concept, p, s) ? "d" : isStarted(concept, p, s) ? "h" : "";
+  const word = { d: S.list.done, h: S.list.started, "": S.list.todo };
+  const label = steps.map((s) => `${S.steps[s]} ${word[state(s)]}`).join(", ");
   return (
     <span className="pips" role="img" aria-label={label}>
       {steps.map((s) => (
-        <i key={s} className={isDone(concept, p, s) ? "d" : next === s ? "nx" : ""} />
+        <i key={s} className={[state(s), next === s ? "nx" : ""].join(" ").trim() || undefined} />
       ))}
     </span>
   );

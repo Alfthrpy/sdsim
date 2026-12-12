@@ -55,7 +55,13 @@ export function App(): ReactElement {
   else if (route.name === "quiz") page = <Quiz concept={concept} progress={progress} />;
   else if (route.name === "lab" && concept.lab !== null)
     page = (
-      <Suspense fallback={null}>
+      <Suspense
+        fallback={
+          <p className="loadpage dim" role="status">
+            {S.lab.loading}
+          </p>
+        }
+      >
         <Lab concept={concept} lab={concept.lab} progress={progress} />
       </Suspense>
     );
@@ -78,9 +84,7 @@ export function App(): ReactElement {
           <div key={key} className="wrap">
             {page}
           </div>
-          <footer className="faint" style={{ fontSize: 12, marginTop: 64 }}>
-            {S.footer(contentCommit)}
-          </footer>
+          <footer className="sitefoot faint">{S.footer(contentCommit)}</footer>
         </main>
       </div>
       <AnimatePresence>

@@ -116,16 +116,19 @@ export function Quiz({
   const [checked, setChecked] = useState(false);
   const [finished, setFinished] = useState(false);
   const feedbackRef = useRef<HTMLDivElement>(null);
+  const nextRef = useRef<HTMLButtonElement>(null);
   const reduced = useReducedMotion();
   const q = set[qi];
   const num = conceptNumber(concept.id);
 
   useEffect(() => {
-    if (checked)
-      feedbackRef.current?.scrollIntoView({
-        behavior: reduced ? "auto" : "smooth",
-        block: "nearest",
-      });
+    if (!checked) return;
+    // Enter in an answer field checks it; focus moves on so the next Enter goes to the next question.
+    nextRef.current?.focus({ preventScroll: true });
+    feedbackRef.current?.scrollIntoView({
+      behavior: reduced ? "auto" : "smooth",
+      block: "nearest",
+    });
   }, [checked, reduced]);
 
   const check = (): void => {
@@ -224,7 +227,7 @@ export function Quiz({
           )}
           <div className="qactions" ref={feedbackRef}>
             {checked ? (
-              <button className="btn pri" type="button" onClick={advance} autoFocus>
+              <button className="btn pri" type="button" onClick={advance} ref={nextRef}>
                 {qi === set.length - 1 ? S.quiz.result : S.quiz.next}
                 <IArrow />
               </button>
@@ -533,12 +536,13 @@ function Estimate({
           setAns(parseNum(e.target.value));
         }}
         onKeyDown={(e) => {
-          if (e.key === "Enter") onEnter();
+          if (e.key !== "Enter") return;
+          // No keypress follows, so the Enter cannot also press the button that takes focus next.
+          e.preventDefault();
+          onEnter();
         }}
       />
-      <span className="mono" style={{ fontSize: 20 }}>
-        {q.unit}
-      </span>
+      <span className="est-unit">{q.unit}</span>
     </div>
   );
 }

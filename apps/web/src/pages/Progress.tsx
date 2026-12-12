@@ -1,7 +1,15 @@
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useRef, useState, type ReactElement } from "react";
 import { conceptNumber, concepts } from "../content.ts";
-import { answered, isDone, right, stepHref, nextStepOf, unitCounts } from "../progress.ts";
+import {
+  answered,
+  isDone,
+  isStarted,
+  right,
+  stepHref,
+  nextStepOf,
+  unitCounts,
+} from "../progress.ts";
 import { href } from "../router.ts";
 import { exportProgress, resetProgress, type Progress } from "../store.ts";
 import { S } from "../strings.ts";
@@ -79,7 +87,10 @@ export function ProgressPage({ progress }: { progress: Progress }): ReactElement
                 aria-label={S.progress.stepsOf(doneN, kinds.length)}
               >
                 {kinds.map((k) => (
-                  <i key={k} className={isDone(c, p, k) ? "on" : undefined} />
+                  <i
+                    key={k}
+                    className={isDone(c, p, k) ? "on" : isStarted(c, p, k) ? "half" : undefined}
+                  />
                 ))}
               </span>
             </a>

@@ -83,6 +83,7 @@ export const S = {
     lab: "Lab",
     done: "selesai",
     next: "berikutnya",
+    started: "sudah dimulai",
     todo: "belum",
     none: "—",
     open: "Buka",
@@ -157,6 +158,7 @@ export const S = {
     picked: (n: number) => `pasangan ${n}`,
   },
   lab: {
+    loading: "Menyiapkan lab…",
     kicker: (n: string) => `Lab · Konsep ${n}`,
     illustrative: "angka ilustrasi",
     stepsNav: (n: string) => `${n} · Lab`,

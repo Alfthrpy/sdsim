@@ -20,6 +20,14 @@ export function isDone(c: Concept, p: ConceptProgress | undefined, step: Step): 
   return p?.lab?.passed === true;
 }
 
+/** A step begun but not finished: part of the reader, some questions, or a lab attempt. */
+export function isStarted(c: Concept, p: ConceptProgress | undefined, step: Step): boolean {
+  if (isDone(c, p, step)) return false;
+  if (step === "read") return (p?.sec ?? 0) > 0;
+  if (step === "quiz") return answered(c, p) > 0;
+  return (p?.lab?.attempts ?? 0) > 0;
+}
+
 export const nextStepOf = (c: Concept, p: ConceptProgress | undefined): Step | null =>
   stepsOf(c).find((s) => !isDone(c, p, s)) ?? null;
 
