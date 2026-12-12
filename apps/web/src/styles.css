@@ -2075,6 +2075,7 @@ figure.fig2 figcaption {
 }
 .order-empty {
   width: 100%;
+  max-width: none;
   margin: 0;
   font-size: 14px;
   color: var(--dim);
