@@ -2,7 +2,7 @@ import { animate, motion } from "motion/react";
 import { useEffect, useMemo, useRef, useState, type ReactElement } from "react";
 import { conceptNumber, concepts, type Concept, type Question } from "../content.ts";
 import { num1 } from "../i18n.ts";
-import { answered, nextStepOf, stepHref } from "../progress.ts";
+import { answered, isDone, nextStepOf, stepHref } from "../progress.ts";
 import { href } from "../router.ts";
 import { updateConcept, type Progress } from "../store.ts";
 import { S } from "../strings.ts";
@@ -604,7 +604,12 @@ function Score(props: {
         </ol>
       </div>
       <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-        {concept.lab !== null && !quizLeft ? (
+        {!quizLeft && !isDone(concept, p, "read") ? (
+          <a className="btn pri" href={stepHref(concept, "read", p)}>
+            {S.quiz.toRead}
+            <IArrow />
+          </a>
+        ) : concept.lab !== null && !quizLeft ? (
           <a className="btn pri" href={href({ name: "lab", id: concept.id })}>
             {S.quiz.toLab}
             <IArrow />

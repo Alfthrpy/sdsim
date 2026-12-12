@@ -824,6 +824,9 @@ a.pin:hover {
   background: var(--ok);
   box-shadow: none;
 }
+.steps a.half i {
+  background: linear-gradient(to top, var(--ok) 50%, transparent 50%);
+}
 .steps a[aria-current="step"] {
   color: var(--ink);
   border-color: var(--acc);

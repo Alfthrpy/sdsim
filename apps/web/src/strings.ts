@@ -151,6 +151,7 @@ export const S = {
     allRightBody: "Pemahamanmu untuk bagian ini sudah kuat.",
     reviewBody: "Baca lagi pembahasan soal yang belum tepat, lalu coba sesi berikutnya.",
     toLab: "Coba di lab",
+    toRead: "Selesaikan bacaannya",
     toNext: (n: string) => `Lanjut ke konsep ${n}`,
     nextSession: "Sesi soal berikutnya",
     again: "Ulangi soal",

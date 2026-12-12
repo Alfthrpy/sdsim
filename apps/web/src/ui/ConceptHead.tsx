@@ -1,6 +1,6 @@
 import type { ReactElement, ReactNode } from "react";
 import type { Concept } from "../content.ts";
-import { isDone, stepHref, stepsOf, type Step } from "../progress.ts";
+import { isDone, isStarted, stepHref, stepsOf, type Step } from "../progress.ts";
 import type { ConceptProgress } from "../store.ts";
 import { S } from "../strings.ts";
 
@@ -22,18 +22,22 @@ export function ConceptHead(props: {
       <h1>{props.title ?? concept.title}</h1>
       {props.children}
       <nav className="steps" aria-label={S.stepsNav}>
-        {stepsOf(concept).map((s) => (
-          <a
-            key={s}
-            href={stepHref(concept, s, p)}
-            className={isDone(concept, p, s) ? "d" : undefined}
-            aria-current={s === here ? "step" : undefined}
-          >
-            <i aria-hidden="true" />
-            {S.steps[s]}
-            {isDone(concept, p, s) && <span className="sr">, {S.list.done}</span>}
-          </a>
-        ))}
+        {stepsOf(concept).map((s) => {
+          const state = isDone(concept, p, s) ? "d" : isStarted(concept, p, s) ? "half" : "";
+          const word = state === "d" ? S.list.done : state === "half" ? S.list.started : "";
+          return (
+            <a
+              key={s}
+              href={stepHref(concept, s, p)}
+              className={state || undefined}
+              aria-label={word ? `${S.steps[s]}, ${word}` : undefined}
+              aria-current={s === here ? "step" : undefined}
+            >
+              <i aria-hidden="true" />
+              {S.steps[s]}
+            </a>
+          );
+        })}
       </nav>
     </header>
   );
