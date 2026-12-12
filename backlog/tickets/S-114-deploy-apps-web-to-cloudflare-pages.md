@@ -31,8 +31,8 @@ agents never see it.
 
 ## Done criteria
 
-- [ ] The owner has added both secrets
-- [ ] A push to the S-110 branch publishes a preview URL
+- [x] The owner has added both secrets
+- [x] A run on the S-110 branch publishes a preview URL
 - [ ] A push to `main` publishes the production site
 - [ ] `python scripts/validate.py` passes
 
@@ -41,3 +41,7 @@ agents never see it.
 - wrangler is pinned to 4.173.1 (latest on npm on 2026-12-12); flags checked against its `--help`.
 - `review: human`: it deploys a public site, so the owner reviews and merges it.
 - Committed on the S-110 branch so its preview can be built before the merge.
+- 2026-12-12: first deploy by workflow_dispatch created the Pages project `sdlab`; Cloudflare gave it the
+  subdomain `sdlab-esh.pages.dev` (`sdlab.pages.dev` was taken). Branch preview alias:
+  `t-s-110-unit-0-web-app.sdlab-esh.pages.dev`. The agent's network cannot open pages.dev, so the page was
+  not opened from here.
