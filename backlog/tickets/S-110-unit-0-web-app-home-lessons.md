@@ -69,7 +69,7 @@ Those tickets stay open for the general (multi-lab) versions.
 - Tests: `apps/web/test` grades the reference and every wrong answer on 5 seeds, checks the quiz answer keys
   and number parsing, and renders every page and section on the server.
 - Not checked in a browser at first: Chromium could not be downloaded in this environment (S-111).
-- Later checked by hand in a browser on the Cloudflare Pages preview, at 1440 and 500 px wide, over three
+- Later checked by hand in a browser on the Cloudflare Pages preview, at 1440 and 500 px wide, over four
   passes. Fixed: entrance animations moved to CSS keyframes (JS-driven ones left content invisible);
   stale pages under fast navigation; database node text overlap and clipped app node lines in the lab
   scene; header rate at the last second; Menu button on desktop; order-quiz items stacking on one spot (a
@@ -77,7 +77,9 @@ Those tickets stay open for the general (multi-lab) versions.
   always shuffled away from it) with the right pair shown on a wrong one; verdict as a list, failing items
   first; a caption when the replay shows the start and not the chosen size; scrollbar layout shift;
   progress rows; centred footer; Enter focus after an estimate; half-filled marks for begun steps; a
-  loading line while the lab chunk loads. Automated browser tests remain S-111.
+  loading line while the lab chunk loads; begun state on step pills; a link back to unfinished reading
+  on the score screen; match rows aligned across columns with room kept for the pair number. Automated
+  browser tests remain S-111.
 - App UI text lives in `apps/web/src/strings.ts` until S-112.
 - Review (code-reviewer, independent): pass with fixes. Applied: one engine-free grading module
   (`lab/grade.ts`) used by both the Worker and the page, so the tested pass rule is the one the learner sees;
