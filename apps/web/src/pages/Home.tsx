@@ -358,7 +358,7 @@ function NextCard({
           {S.steps.read}{" "}
           {isDone(c, p, "read")
             ? S.list.done
-            : `${Math.min(sec + 1, c.sections.length)}/${c.sections.length}`}
+            : `${Math.min(sec, c.sections.length)}/${c.sections.length}`}
         </span>
         <span className={isDone(c, p, "quiz") ? "tag ok" : step === "quiz" ? "tag acc" : "tag"}>
           {S.steps.quiz} {done}/{c.questions.length}
@@ -440,9 +440,9 @@ function ListWide({
             <a
               className={cur ? "btn sm pri" : "btn sm"}
               href={step === null ? href({ name: "read", id: c.id }) : stepHref(c, step, p)}
-              aria-label={`${step === null ? S.list.open : cur || started ? S.list.resume : S.list.start}: ${c.title}`}
+              aria-label={`${step === null ? S.list.open : started ? S.list.resume : S.list.start}: ${c.title}`}
             >
-              {step === null ? S.list.open : cur || started ? S.list.resume : S.list.start}
+              {step === null ? S.list.open : started ? S.list.resume : S.list.start}
             </a>
           </div>
         );

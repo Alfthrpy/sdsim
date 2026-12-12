@@ -217,7 +217,7 @@ code {
   color: var(--ink);
   background: var(--bg3);
 }
-.menu-btn {
+.top .menu-btn {
   display: none;
 }
 
@@ -292,6 +292,13 @@ main.main {
 }
 .wrap {
   max-width: 1120px;
+  animation: pagein 0.26s var(--ease) both;
+}
+@keyframes pagein {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
 }
 
 /* drawer (phone) */
@@ -328,8 +335,9 @@ main.main {
   grid-template-columns: 32px 1fr auto;
   gap: 8px;
   align-items: center;
-  min-height: 48px;
-  padding: 0 16px;
+  min-height: 52px;
+  padding: 10px 16px;
+  line-height: 1.35;
   text-decoration: none;
   border-bottom: 1px solid var(--line);
 }
@@ -801,6 +809,7 @@ a.pin:hover {
 /* ---------- reader ---------- */
 .reader {
   max-width: 740px;
+  margin: 0 auto;
 }
 .segs {
   display: flex;
@@ -1116,14 +1125,16 @@ figure.fig2 figcaption {
   }
 }
 .ill .gx {
-  transform-box: fill-box;
-  transform-origin: left center;
   animation: ilgx 0.75s var(--ease) both;
   animation-delay: calc(var(--d, 0) * 110ms);
 }
+/* A left-to-right reveal: clipping keeps the labels at their real width while the bar grows. */
 @keyframes ilgx {
   from {
-    transform: scaleX(0);
+    clip-path: inset(-2px 100% -2px 0);
+  }
+  to {
+    clip-path: inset(-2px 0 -2px 0);
   }
 }
 .ill .pp {
@@ -1226,6 +1237,7 @@ figure.fig2 figcaption {
 /* ---------- quiz ---------- */
 .quiz {
   max-width: 720px;
+  margin: 0 auto;
 }
 .qtop {
   display: flex;
@@ -1807,6 +1819,26 @@ figure.fig2 figcaption {
   .lab-grid {
     grid-template-columns: minmax(0, 1fr);
   }
+  /* One column: the controls come right after the scene they change, before the chart and notes. */
+  .lab-col {
+    display: contents;
+  }
+  .lab-grid > .clock,
+  .lab-col > .clock {
+    order: 1;
+  }
+  .lab-col > .scene-panel {
+    order: 2;
+  }
+  .lab-grid > .tune {
+    order: 3;
+  }
+  .lab-col > .chart-panel {
+    order: 4;
+  }
+  .lab-col > .lab-notes {
+    order: 5;
+  }
   .tune {
     position: static;
   }
@@ -1826,7 +1858,7 @@ figure.fig2 figcaption {
   .save .long {
     display: none;
   }
-  .menu-btn {
+  .top .menu-btn {
     display: inline-flex;
   }
   .layout {
@@ -1880,4 +1912,60 @@ figure.fig2 figcaption {
   .crumb-unit {
     display: none;
   }
+}
+.drawer .ico {
+  display: inline-flex;
+}
+
+/* CSS entrances: they run on the compositor and never hold content hidden. */
+.qin {
+  animation: qin 0.24s var(--ease) both;
+}
+@keyframes qin {
+  from {
+    opacity: 0;
+    transform: translateX(14px);
+  }
+}
+.rise {
+  animation: rise 0.26s var(--ease) both;
+}
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+.opt.pop {
+  animation: pop 0.2s var(--ease) both;
+}
+@keyframes pop {
+  from {
+    transform: translateY(6px);
+    opacity: 0.35;
+  }
+}
+.order-empty {
+  margin: 0;
+  font-size: 14px;
+  color: var(--dim);
+  padding: 14px 16px;
+  min-height: 52px;
+  border: 1px dashed var(--line2);
+  border-radius: 10px;
+  box-sizing: border-box;
+}
+.dbload {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+.dbload b {
+  font: 600 26px var(--mono);
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+}
+.dbload span {
+  font-size: 13px;
+  color: var(--dim);
 }

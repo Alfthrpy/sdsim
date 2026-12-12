@@ -126,13 +126,20 @@ export function Chart(props: ChartProps): ReactElement {
               strokeLinecap="round"
             />
           ))}
+          {/* The playhead: a soft line with a cap, so it never reads as a data line dropping to zero. */}
           <line
             x1={x(props.t)}
             x2={x(props.t)}
             y1={PAD.t}
             y2={PAD.t + ih}
             stroke="var(--ink)"
+            strokeOpacity={0.35}
             strokeWidth={1}
+          />
+          <path
+            d={`M ${(x(props.t) - 5).toFixed(1)} ${PAD.t - 6} h 10 l -5 6 z`}
+            fill="var(--ink)"
+            opacity={0.7}
           />
           {xTicks.map((s, k) => (
             <text

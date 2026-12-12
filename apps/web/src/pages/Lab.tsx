@@ -14,6 +14,7 @@ import { labPassed, rulesPass } from "../lab/grade.ts";
 import { LabRunner } from "../lab/runner.ts";
 import { Scene } from "../lab/Scene.tsx";
 import { BIN_S, type RunResult } from "../lab/types.ts";
+import { recent } from "../lab/view.ts";
 import { updateConcept, type Progress } from "../store.ts";
 import { S } from "../strings.ts";
 import { ConceptHead } from "../ui/ConceptHead.tsx";
@@ -239,10 +240,17 @@ export function Lab({
   const fmtY = (v: number): string => (metric === "p99" ? ms(v) : pct(v));
   const chartName =
     metric === "util" ? S.lab.chart.util : metric === "p99" ? S.lab.chart.p99 : S.lab.chart.error;
+  // The same 3-second average the users node shows, so the two numbers agree; the last second is the end of the run.
   const rateNow =
     series === undefined
       ? 0
-      : Math.round(series.edges[`${usersNode?.id}->${appNode?.id}`]?.[Math.floor(time)] ?? 0);
+      : Math.round(
+          recent(
+            series.edges[`${usersNode?.id}->${appNode?.id}`],
+            Math.min(time, series.seconds - 1),
+            3,
+          ),
+        );
   const promo = promoAt !== undefined && time >= promoAt;
   const sceneValue = view === "design" && checkedValue !== null ? checkedValue : base;
   const num2 = conceptNumber(concept.id);
@@ -440,7 +448,7 @@ export function Lab({
             />
           </section>
 
-          <details className="panel" style={{ padding: "14px 20px" }}>
+          <details className="panel lab-notes" style={{ padding: "14px 20px" }}>
             <summary
               className="k"
               style={{ cursor: "pointer", minHeight: 32, display: "flex", alignItems: "center" }}
@@ -523,20 +531,29 @@ export function Lab({
               {S.lab.targetsTitle}
             </div>
             {lab.targets.map((target) => {
-              const v = checked !== null && !dirty ? worst(checked, target) : Number.NaN;
+              const graded = checked !== null && !dirty;
+              // Before a check, the row shows where the starting design stands (seed 1), so the goal reads against a number.
+              const start =
+                baseline?.seeds[0]?.targets.find((x) => x.id === target.id)?.value ?? Number.NaN;
+              const v = graded ? worst(checked, target) : start;
               const ok =
-                checked !== null &&
-                !dirty &&
+                graded &&
                 checked.seeds.every(
                   (s) => s.targets.find((x) => x.id === target.id)?.pass === true,
                 );
               return (
                 <div className="target" key={target.id}>
                   <span style={{ fontSize: 14 }}>{targetLabel(target)}</span>
-                  <span className={dirty || checked === null ? "tag" : ok ? "tag ok" : "tag bad"}>
-                    {dirty || checked === null ? "—" : ok ? S.lab.met : S.lab.notMet}
+                  <span className={!graded ? "tag" : ok ? "tag ok" : "tag bad"}>
+                    {!graded ? S.lab.notChecked : ok ? S.lab.met : S.lab.notMet}
                   </span>
-                  <span className="v">{fmtTarget(target, v)}</span>
+                  <span className="v">
+                    {graded
+                      ? fmtTarget(target, v)
+                      : Number.isFinite(v)
+                        ? S.lab.atStart(fmtTarget(target, v))
+                        : "—"}
+                  </span>
                   <span className="v" style={{ textAlign: "right" }}>
                     {goal(target)}
                   </span>

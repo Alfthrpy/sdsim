@@ -1,4 +1,4 @@
-import { AnimatePresence, animate, motion } from "motion/react";
+import { animate, motion } from "motion/react";
 import { useEffect, useMemo, useRef, useState, type ReactElement } from "react";
 import { conceptNumber, concepts, type Concept, type Question } from "../content.ts";
 import { num1 } from "../i18n.ts";
@@ -14,7 +14,6 @@ type Answer = number | number[] | Record<number, number> | null;
 
 const SET = 5;
 const letter = (i: number): string => String.fromCharCode(65 + i);
-const ease = [0.2, 0.7, 0.2, 1] as const;
 
 /** Questions in sessions of about five, easier first. A last session of fewer than three joins the one before. */
 function sessionsOf(c: Concept): Question[][] {
@@ -179,71 +178,56 @@ export function Quiz({
         ))}
       </div>
 
-      <AnimatePresence mode="wait" initial={false}>
-        {finished ? (
-          <motion.div
-            key="score"
-            initial={{ opacity: 0, y: 10 }}
-            animate={{ opacity: 1, y: 0, transition: { duration: 0.35, ease } }}
-          >
-            <Score
-              concept={concept}
-              set={set}
-              res={res}
-              progress={progress}
-              onAgain={() => {
-                // The next session that still has unanswered questions, else simply the next one.
-                const open = sets.findIndex(
-                  (x, k) => k !== si && x.some((qq) => p?.qa?.includes(qq.id) !== true),
-                );
-                startSet(open >= 0 ? open : (si + 1) % sets.length);
-              }}
-              again={sets.length > 1 ? S.quiz.nextSession : S.quiz.again}
-            />
-          </motion.div>
-        ) : q !== undefined ? (
-          <motion.div
-            key={`${si}:${qi}`}
-            initial={{ opacity: 0, x: 18 }}
-            animate={{ opacity: 1, x: 0, transition: { duration: 0.3, ease } }}
-            exit={{ opacity: 0, x: -12, transition: { duration: 0.12 } }}
-          >
-            <p className="qprompt">{q.prompt}</p>
-            {S.quiz.hint[q.type] !== undefined && <p className="qhint">{S.quiz.hint[q.type]}</p>}
-            <QuestionUI q={q} ans={ans} setAns={setAns} checked={checked} onEnter={check} />
-            <AnimatePresence>
-              {checked && (
-                <motion.div
-                  ref={feedbackRef}
-                  className={`feedback ${res[res.length - 1] === true ? "ok" : "no"}`}
-                  role="status"
-                  initial={{ opacity: 0, y: 8 }}
-                  animate={{ opacity: 1, y: 0, transition: { duration: 0.3, ease } }}
-                >
-                  <Feedback q={q} ans={ans} ok={res[res.length - 1] === true} />
-                </motion.div>
-              )}
-            </AnimatePresence>
-            <div className="qactions">
-              {checked ? (
-                <button className="btn pri" type="button" onClick={advance} autoFocus>
-                  {qi === set.length - 1 ? S.quiz.result : S.quiz.next}
-                  <IArrow />
-                </button>
-              ) : (
-                <button
-                  className="btn pri"
-                  type="button"
-                  onClick={check}
-                  disabled={!complete(q, ans)}
-                >
-                  {S.quiz.check}
-                </button>
-              )}
+      {finished ? (
+        <div key="score" className="rise">
+          <Score
+            concept={concept}
+            set={set}
+            res={res}
+            progress={progress}
+            onAgain={() => {
+              // The next session that still has unanswered questions, else simply the next one.
+              const open = sets.findIndex(
+                (x, k) => k !== si && x.some((qq) => p?.qa?.includes(qq.id) !== true),
+              );
+              startSet(open >= 0 ? open : (si + 1) % sets.length);
+            }}
+            again={sets.length > 1 ? S.quiz.nextSession : S.quiz.again}
+          />
+        </div>
+      ) : q !== undefined ? (
+        // CSS entrances keyed on the question: the next question shows at once.
+        <div key={`${si}:${qi}`} className="qin">
+          <p className="qprompt">{q.prompt}</p>
+          {S.quiz.hint[q.type] !== undefined && <p className="qhint">{S.quiz.hint[q.type]}</p>}
+          <QuestionUI q={q} ans={ans} setAns={setAns} checked={checked} onEnter={check} />
+          {checked && (
+            <div
+              className={`feedback rise ${res[res.length - 1] === true ? "ok" : "no"}`}
+              role="status"
+            >
+              <Feedback q={q} ans={ans} ok={res[res.length - 1] === true} />
             </div>
-          </motion.div>
-        ) : null}
-      </AnimatePresence>
+          )}
+          <div className="qactions" ref={feedbackRef}>
+            {checked ? (
+              <button className="btn pri" type="button" onClick={advance} autoFocus>
+                {qi === set.length - 1 ? S.quiz.result : S.quiz.next}
+                <IArrow />
+              </button>
+            ) : (
+              <button
+                className="btn pri"
+                type="button"
+                onClick={check}
+                disabled={!complete(q, ans)}
+              >
+                {S.quiz.check}
+              </button>
+            )}
+          </div>
+        </div>
+      ) : null}
     </div>
   );
 }
@@ -368,65 +352,46 @@ function Order({
   checked,
 }: UIProps & { q: Extract<Question, { type: "order" }> }): ReactElement {
   const cur = Array.isArray(ans) ? ans : [];
+  // Plain buttons with a CSS entrance: a picked step is on screen at once, even when taps come fast.
   return (
     <div>
-      <motion.div layout className="opts" style={{ minHeight: 52 }}>
-        {cur.length === 0 && (
-          <p
-            className="dim"
-            style={{
-              fontSize: 14,
-              padding: "14px 16px",
-              border: "1px dashed var(--line2)",
-              borderRadius: 10,
-            }}
-          >
-            {S.quiz.orderEmpty}
-          </p>
-        )}
-        <AnimatePresence initial={false}>
-          {cur.map((i, k) => {
-            const good = checked ? q.answer[k] === i : undefined;
-            return (
-              <motion.button
-                layout
-                key={i}
-                type="button"
-                className={good === undefined ? "opt" : good ? "opt right" : "opt wrong"}
-                aria-pressed="true"
-                disabled={checked}
-                initial={{ opacity: 0, y: 10 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, scale: 0.97 }}
-                onClick={() => setAns(cur.filter((x) => x !== i))}
-              >
-                <span className="key">{k + 1}</span>
-                <span>{q.options[i]}</span>
-                <span className="mark">{good !== undefined && <Mark ok={good} />}</span>
-              </motion.button>
-            );
-          })}
-        </AnimatePresence>
-      </motion.div>
+      <div className="opts" style={{ minHeight: 52 }}>
+        {cur.length === 0 && <p className="order-empty">{S.quiz.orderEmpty}</p>}
+        {cur.map((i, k) => {
+          const good = checked ? q.answer[k] === i : undefined;
+          return (
+            <button
+              key={i}
+              type="button"
+              className={good === undefined ? "opt pop" : good ? "opt pop right" : "opt pop wrong"}
+              aria-pressed="true"
+              disabled={checked}
+              onClick={() => setAns(cur.filter((x) => x !== i))}
+            >
+              <span className="key">{k + 1}</span>
+              <span>{q.options[i]}</span>
+              <span className="mark">{good !== undefined && <Mark ok={good} />}</span>
+            </button>
+          );
+        })}
+      </div>
       {cur.length < q.options.length && (
-        <motion.div layout className="opts" style={{ marginTop: 16 }}>
+        <div className="opts" style={{ marginTop: 16 }}>
           {q.options.map((o, i) =>
             cur.includes(i) ? null : (
-              <motion.button
-                layout
+              <button
                 key={i}
                 type="button"
-                className="opt"
+                className="opt pool"
                 onClick={() => setAns([...cur, i])}
-                whileTap={{ scale: 0.985 }}
               >
                 <span className="key">+</span>
                 <span>{o}</span>
                 <span />
-              </motion.button>
+              </button>
             ),
           )}
-        </motion.div>
+        </div>
       )}
     </div>
   );

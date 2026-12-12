@@ -62,8 +62,9 @@ function layout(W: number, appCount: number): Layout {
   const mk = (pts: Pt[], key: string): Edge => ({ pts, len: segLen(pts), key, share: appCount });
   if (!narrow) {
     const H = 312;
-    const users: Box = { x: 0, y: H / 2 - 36, w: 112, h: 72 };
-    const db: Box = { x: W - 212, y: 16, w: 212, h: H - 32 };
+    // Heights leave room for every line a node can show (the users box gains a failure line).
+    const users: Box = { x: 0, y: H / 2 - 46, w: 120, h: 92 };
+    const db: Box = { x: W - 212, y: H / 2 - 108, w: 212, h: 216 };
     const aw = 136;
     const ah = 72;
     const ax = Math.round(users.w + (db.x - users.w - aw) / 2);
@@ -93,7 +94,7 @@ function layout(W: number, appCount: number): Layout {
     });
     apps.forEach((b, i) => {
       const cy = b.y + b.h / 2;
-      const py = db.y + db.h / 2 + (i - (appCount - 1) / 2) * 34;
+      const py = db.y + db.h / 2 + (i - (appCount - 1) / 2) * 40;
       edges.push(
         mk(
           [
@@ -108,16 +109,16 @@ function layout(W: number, appCount: number): Layout {
     });
     return { W, H, users, apps, db, edges, narrow };
   }
-  const users: Box = { x: W / 2 - 84, y: 0, w: 168, h: 66 };
+  const users: Box = { x: W / 2 - 84, y: 0, w: 168, h: 86 };
   const gapX = 8;
   const aw = (W - gapX * (appCount - 1)) / appCount;
   const apps = Array.from({ length: appCount }, (_, i) => ({
     x: i * (aw + gapX),
-    y: 132,
+    y: 152,
     w: aw,
-    h: 88,
+    h: 92,
   }));
-  const db: Box = { x: 0, y: 300, w: W, h: 210 };
+  const db: Box = { x: 0, y: 316, w: W, h: 196 };
   const H = db.y + db.h;
   const edges: Edge[] = [];
   const g = 18;
@@ -355,28 +356,18 @@ export function Scene(props: SceneProps): ReactElement {
               <b>{tr("component.db")}</b>
               <StateTag s={db.state} />
             </div>
+            <div className="dbload">
+              <b>{pct(db.util)}</b>
+              <span>{S.lab.dbLoad(cores)}</span>
+            </div>
             <div
-              style={{
-                display: "flex",
-                gap: 14,
-                alignItems: "flex-start",
-                justifyContent: "space-between",
-              }}
+              className={cores > 16 ? "cells many" : "cells"}
+              role="img"
+              aria-label={S.lab.cellsAria(busyCores, cores)}
             >
-              <div
-                className={cores > 16 ? "cells many" : "cells"}
-                role="img"
-                aria-label={S.lab.cellsAria(busyCores, cores)}
-              >
-                {Array.from({ length: cores }, (_, k) => (
-                  <i key={k} className={k < busyCores ? "on" : undefined} />
-                ))}
-              </div>
-              <span style={{ lineHeight: 1.5, textAlign: "right" }}>
-                {S.lab.dbCores(cores)}
-                <br />
-                {pct(db.util)}
-              </span>
+              {Array.from({ length: cores }, (_, k) => (
+                <i key={k} className={k < busyCores ? "on" : undefined} />
+              ))}
             </div>
             <div style={{ display: "flex", flexDirection: "column", gap: 6, marginTop: "auto" }}>
               <span>{db.queue >= 0.5 ? S.lab.dbQueue(num(db.queue)) : S.lab.dbQueueNone}</span>

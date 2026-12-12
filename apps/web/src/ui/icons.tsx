@@ -67,3 +67,16 @@ export const ILock = make(
     <path d="M8 11V8a4 4 0 0 1 8 0v3" />
   </>,
 );
+export const IHome = make(
+  <>
+    <path d="M4 11l8-6 8 6" />
+    <path d="M6 10v9h12v-9" />
+  </>,
+);
+export const IBars = make(
+  <>
+    <path d="M6 19v-6" />
+    <path d="M12 19V7" />
+    <path d="M18 19v-9" />
+  </>,
+);

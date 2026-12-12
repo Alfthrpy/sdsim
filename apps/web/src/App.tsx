@@ -18,7 +18,7 @@ import { isDone, nextStepOf, stepHref, stepsOf, unitNext } from "./progress.ts";
 import { href, parse, useHash, type Route } from "./router.ts";
 import { canStore, setLast, useProgress, type Progress } from "./store.ts";
 import { S } from "./strings.ts";
-import { IMenu, ICross } from "./ui/icons.tsx";
+import { IBars, ICross, IHome, IMenu } from "./ui/icons.tsx";
 import { Pips } from "./ui/Pips.tsx";
 
 const Lab = lazy(() => import("./pages/Lab.tsx").then((m) => ({ default: m.Lab })));
@@ -74,21 +74,10 @@ export function App(): ReactElement {
       <div className="layout">
         <Side route={route} concept={concept} progress={progress} />
         <main className="main" id="isi" ref={mainRef} tabIndex={-1} style={{ outline: "none" }}>
-          <AnimatePresence mode="wait" initial={false}>
-            <motion.div
-              key={key}
-              className="wrap"
-              initial={{ opacity: 0, y: 10 }}
-              animate={{
-                opacity: 1,
-                y: 0,
-                transition: { duration: 0.32, ease: [0.2, 0.7, 0.2, 1] },
-              }}
-              exit={{ opacity: 0, y: -6, transition: { duration: 0.14 } }}
-            >
-              {page}
-            </motion.div>
-          </AnimatePresence>
+          {/* A CSS entrance keyed on the page: the new page shows at once, with no wait for the old one to leave. */}
+          <div key={key} className="wrap">
+            {page}
+          </div>
           <footer className="faint" style={{ fontSize: 12, marginTop: 64 }}>
             {S.footer(contentCommit)}
           </footer>
@@ -237,13 +226,13 @@ function Side({
         </>
       )}
       <div className={route.name === "read" ? "h k sep" : "h k"}>{S.stepsNav}</div>
-      {stepsOf(concept).map((s) => {
+      {stepsOf(concept).map((s, k) => {
         const here = route.name === s;
         return (
           <a key={s} href={stepHref(concept, s, p)} aria-current={here ? "page" : undefined}>
             {here && <motion.span layoutId="step-mark" className="bar-mark" />}
             <span className={isDone(concept, p, s) ? "n d" : "n"}>
-              {isDone(concept, p, s) ? "✓" : "·"}
+              {isDone(concept, p, s) ? "✓" : String(k + 1).padStart(2, "0")}
             </span>
             <span>{S.steps[s]}</span>
             <span className="faint mono" style={{ fontSize: 12 }}>
@@ -329,12 +318,16 @@ function Drawer({
           </button>
         </div>
         <a href="#/" aria-current={route.name === "home" ? "page" : undefined}>
-          <span className="n mono faint">·</span>
+          <span className="faint ico">
+            <IHome />
+          </span>
           <span>{S.nav.home}</span>
           <span />
         </a>
         <a href="#/progres" aria-current={route.name === "progress" ? "page" : undefined}>
-          <span className="n mono faint">·</span>
+          <span className="faint ico">
+            <IBars />
+          </span>
           <span>{S.nav.progress}</span>
           <span />
         </a>
